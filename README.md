@@ -143,3 +143,27 @@ All canister calls are **anonymous query calls** — no wallet or identity is re
 |---------|------------|
 | OneBlock profile | `nzxho-uqaaa-aaaak-adwxq-cai` |
 | Defunds backend | `ixuio-siaaa-aaaam-qacxq-cai` |
+
+
+## ICEvent public events (Gemini CLI MVP)
+
+Build with `npm install && npm run build`, then run `node --test tests/public-events.test.mjs`.
+
+Add to Gemini CLI's `~/.gemini/settings.json` (merge with existing settings):
+```json
+{
+  "mcpServers": {
+    "icevent": {
+      "command": "node",
+      "args": ["/absolute/path/to/icemcp/dist/index.js"]
+    }
+  }
+}
+```
+
+Restart Gemini CLI, run `/mcp` to check discovery, then ask:
+"Use icevent_list_public_events to list public ICEvent events from 2026-12-20 to 2026-12-27."
+
+For a deployed Streamable HTTP server, use `"httpUrl": "https://YOUR-DEPLOYMENT/mcp"` instead of command and args.
+
+The tool is anonymous and read-only. Public visibility is not a guarantee of open registration. Date boundaries use UTC; the initial adapter assumes Unix seconds and page zero. Verify these against a known public event on mainnet before production release. An empty response alone does not establish correct date conversion.

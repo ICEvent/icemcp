@@ -1,6 +1,13 @@
 {
   "outputDirectory": ".",
   "rewrites": [
-    { "source": "/mcp", "destination": "/api/mcp" }
+    {
+      "source": "/mcp/public",
+      "destination": "/api/public-mcp"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/mcp"
+    }
   ]
 }

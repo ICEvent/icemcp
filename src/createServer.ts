@@ -5,6 +5,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { Principal } from "@icp-sdk/core/principal";
 
+import { listPublicEvents } from "./canisters/icevent.js";
 import { createOneBlockActor } from "./canisters/oneblock.js";
 import { createDefundsActor } from "./canisters/defunds.js";
 
@@ -39,7 +40,8 @@ export function toText(value: unknown): string {
   return JSON.stringify(serialize(value), null, 2);
 }
 
-export function createMcpServer(): Server {
+export function createMcpServer(publicOnly = false): Server {
+  publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
   const server = new Server(
     {
       name: "icemcp",
@@ -56,6 +58,21 @@ export function createMcpServer(): Server {
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
+      {
+        name: "icevent_list_public_events",
+        description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only; public does not imply registration is open.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            startDate: { type: "string", description: "Start date YYYY-MM-DD UTC" },
+            endDate: { type: "string", description: "End boundary YYYY-MM-DD UTC" },
+            keyword: { type: "string", maxLength: 200 },
+            page: { type: "integer", minimum: 0, maximum: 100, default: 0 },
+          },
+          required: ["startDate", "endDate"],
+          additionalProperties: false,
+        },
+      },
       // ── OneBlock ────────────────────────────────────────────────────────
       {
         name: "oneblock_get_profile",
@@ -236,17 +253,24 @@ export function createMcpServer(): Server {
           "Return current exchange rates used by the Defunds donation system.",
         inputSchema: { type: "object", properties: {} },
       },
-    ],
+    ].filter(tool => !publicOnly || tool.name === "icevent_list_public_events"),
   }));
 
   // ─── Tool call handler ─────────────────────────────────────────────────────
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
+    if (publicOnly && name !== "icevent_list_public_events") {
+      return { content: [{ type: "text", text: "Tool not available" }], isError: true };
+    }
     const a = (args ?? {}) as Record<string, unknown>;
 
     try {
       switch (name) {
+        case "icevent_list_public_events": {
+          const result = await listPublicEvents(a);
+          return { content: [{ type: "text", text: toText(result) }] };
+        }
         // ── OneBlock ──────────────────────────────────────────────────────
         case "oneblock_get_profile": {
           const actor = createOneBlockActor();

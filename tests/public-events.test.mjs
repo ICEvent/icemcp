@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePublicEventQuery, formatPublicEvent, parsePublicEventId, publicEventDetail } from "../dist/canisters/icevent.js";
-import { createMcpServer } from "../dist/createServer.js";
+import { IDL } from "@icp-sdk/core/candid";
+import { idlFactory, parsePublicEventQuery, formatPublicEvent, parsePublicEventId, publicEventDetail } from "../dist/canisters/icevent.js";
+import { toText, createMcpServer } from "../dist/createServer.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
@@ -26,7 +27,7 @@ test("MCP discovers public event tool and rejects invalid calls", async () => {
   } finally { await client.close(); await server.close(); }
 });
 
-test("public MCP exposes only public event tool and denies other calls", async () => {
+test("public MCP exposes only public event tools and denies other calls", async () => {
   const server = createMcpServer(true);
   const client = new Client({name:"test",version:"1.0.0"});
   const [a,b] = InMemoryTransport.createLinkedPair();
@@ -42,8 +43,14 @@ test("public MCP exposes only public event tool and denies other calls", async (
   } finally { await client.close(); await server.close(); }
 });
 
+const event = {
+  id: 42n, title: "Walk", start: 1797724800n, end: 1798329600n,
+  ispublic: true, tz: "UTC", allday: false, location: { address: "Park" },
+  status: { new: null }, etype: { common: null }, solution: { common: null },
+};
+
 test("ISO timestamps preserve original seconds", () => {
-  const row = formatPublicEvent({start:1797724800n,end:1798329600n});
+  const row = formatPublicEvent(event);
   assert.equal(row.startUtc,"2026-12-20T00:00:00.000Z");
   assert.equal(row.endUtc,"2026-12-27T00:00:00.000Z");
   assert.equal(row.start,1797724800n);
@@ -52,8 +59,60 @@ test("ISO timestamps preserve original seconds", () => {
 test("public event detail validates ID and hides non-public records", () => {
   assert.equal(parsePublicEventId("10024"),10024n);
   for (const id of [0,"0","-1","1.5","abc",10024]) assert.throws(() => parsePublicEventId(id));
-  const row = {ispublic:false,start:1797724800n,end:1798329600n};
+  const row = {...event,ispublic:false};
   assert.equal(publicEventDetail([row]),null);
   assert.equal(publicEventDetail([]),null);
   assert.equal(publicEventDetail([{...row,ispublic:true}]).startUtc,"2026-12-20T00:00:00.000Z");
+});
+
+const activity = {
+  price: { amount: 12.5, currency: "CAD" }, attendeelimit: 20n,
+  formfields: ["private"], registerat: { starton: null },
+};
+const row = {
+  ...event, owner: "private", etype: { activity: null }, solution: { activity },
+};
+
+test("public activity uses a field allowlist and preserves total capacity", () => {
+  const result = JSON.parse(toText(publicEventDetail([row])));
+  assert.equal(result.kind, "activity");
+  assert.deepEqual(result.activity, { price: activity.price, attendeeLimit: "20" });
+  assert.ok(!("solution" in result || "owner" in result));
+  assert.equal(publicEventDetail([{ ...row, ispublic: false }]), null);
+});
+
+test("omit conflicting or unknown activity data and preserve a stated zero price", () => {
+  for (const mismatch of [{ ...row, etype: event.etype }, { ...row, solution: event.solution }])
+    assert.ok(!("activity" in formatPublicEvent(mismatch)));
+  for (const amount of [NaN, Infinity, -1, 0, 5]) {
+    const price = { amount, currency: amount === 5 ? " " : "CAD" };
+    const solution = { activity: { price, attendeelimit: 0n } };
+    const result = formatPublicEvent({ ...row, solution });
+    assert.deepEqual(result.activity, amount === 0 ? { price } : undefined);
+  }
+});
+
+test("both Candid methods accept wider events and discard private solution fields", () => {
+  const methods = Object.fromEntries(idlFactory({ IDL })._fields);
+  for (const kind of ["activity", "common", "contract", "appointment", "itinerary", "schedule"]) {
+    const payload = kind === "activity" ? IDL.Record({
+      price: IDL.Record({ amount: IDL.Float64, currency: IDL.Text }),
+      attendeelimit: IDL.Nat, formfields: IDL.Vec(IDL.Text),
+    }) : kind === "common" ? IDL.Null : IDL.Record({ customer: IDL.Text });
+    const wide = IDL.Record({
+      id: IDL.Nat, title: IDL.Text, start: IDL.Nat, end: IDL.Nat, owner: IDL.Text,
+      ispublic: IDL.Bool, tz: IDL.Text, allday: IDL.Bool,
+      location: IDL.Variant({ address: IDL.Text }), status: IDL.Variant({ new: IDL.Null }),
+      etype: IDL.Variant({ [kind]: IDL.Null }), solution: IDL.Variant({ [kind]: payload }),
+    });
+    const value = kind === "activity" ? activity : kind === "common" ? null : { customer: "private" };
+    const input = { ...row, etype: { [kind]: null }, solution: { [kind]: value } };
+    for (const [name, type] of [["getEvent", IDL.Opt(wide)], ["getEvents", IDL.Vec(wide)]]) {
+      const [rows] = IDL.decode(methods[name].retTypes, IDL.encode([type], [[input]]));
+      assert.doesNotMatch(toText(rows), /private/);
+      assert.deepEqual(publicEventDetail(rows), formatPublicEvent(input));
+      assert.equal(rows.length, 1);
+      assert.equal(publicEventDetail(rows).kind, kind);
+    }
+  }
 });

@@ -166,4 +166,6 @@ Restart Gemini CLI, run `/mcp` to check discovery, then ask:
 
 For a deployed Streamable HTTP server, use `"httpUrl": "https://YOUR-DEPLOYMENT/mcp"` instead of command and args.
 
-The tool is anonymous and read-only. Public visibility is not a guarantee of open registration. Date boundaries use UTC; the initial adapter assumes Unix seconds and page zero. Verify these against a known public event on mainnet before production release. An empty response alone does not establish correct date conversion.
+Use `icevent_get_public_event` with a decimal string ID from the list for details. Both tools are anonymous and read-only. Queries use UTC dates and default to page 0. Results include Unix seconds, ISO UTC timestamps and the event's declared `kind` (common, activity, appointment, schedule, itinerary or contract).
+
+Only matching activity records can include `activity.price` (amount and currency) and `activity.attendeeLimit` (positive total limit as a decimal string). Missing values are unknown. Public visibility and capacity do not establish remaining seats, open registration or bookable slots.

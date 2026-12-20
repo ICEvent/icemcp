@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePublicEventQuery } from "../dist/canisters/icevent.js";
+import { parsePublicEventQuery, formatPublicEvent } from "../dist/canisters/icevent.js";
 import { createMcpServer } from "../dist/createServer.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -40,4 +40,11 @@ test("public MCP exposes only public event tool and denies other calls", async (
       assert.equal(result.content[0].text,"Tool not available");
     }
   } finally { await client.close(); await server.close(); }
+});
+
+test("ISO timestamps preserve original seconds", () => {
+  const row = formatPublicEvent({start:1797724800n,end:1798329600n});
+  assert.equal(row.startUtc,"2026-12-20T00:00:00.000Z");
+  assert.equal(row.endUtc,"2026-12-27T00:00:00.000Z");
+  assert.equal(row.start,1797724800n);
 });

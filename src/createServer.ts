@@ -41,6 +41,7 @@ export function toText(value: unknown): string {
 }
 
 export function createMcpServer(publicOnly = false): Server {
+  publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
   const server = new Server(
     {
       name: "icemcp",

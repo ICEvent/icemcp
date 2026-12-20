@@ -40,7 +40,7 @@ export function toText(value: unknown): string {
   return JSON.stringify(serialize(value), null, 2);
 }
 
-export function createMcpServer(): Server {
+export function createMcpServer(publicOnly = false): Server {
   const server = new Server(
     {
       name: "icemcp",
@@ -252,13 +252,16 @@ export function createMcpServer(): Server {
           "Return current exchange rates used by the Defunds donation system.",
         inputSchema: { type: "object", properties: {} },
       },
-    ],
+    ].filter(tool => !publicOnly || tool.name === "icevent_list_public_events"),
   }));
 
   // ─── Tool call handler ─────────────────────────────────────────────────────
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
+    if (publicOnly && name !== "icevent_list_public_events") {
+      return { content: [{ type: "text", text: "Tool not available" }], isError: true };
+    }
     const a = (args ?? {}) as Record<string, unknown>;
 
     try {

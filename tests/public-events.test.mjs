@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePublicEventQuery, formatPublicEvent } from "../dist/canisters/icevent.js";
+import { parsePublicEventQuery, formatPublicEvent, parsePublicEventId, publicEventDetail } from "../dist/canisters/icevent.js";
 import { createMcpServer } from "../dist/createServer.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -33,7 +33,7 @@ test("public MCP exposes only public event tool and denies other calls", async (
   try {
     await server.connect(a);
     await client.connect(b);
-    assert.deepEqual((await client.listTools()).tools.map(t => t.name), ["icevent_list_public_events"]);
+    assert.deepEqual((await client.listTools()).tools.map(t => t.name), ["icevent_list_public_events", "icevent_get_public_event"]);
     for (const name of ["oneblock_get_profile", "defunds_get_all_grants"]) {
       const result = await client.callTool({name,arguments:{}});
       assert.equal(result.isError,true);
@@ -47,4 +47,13 @@ test("ISO timestamps preserve original seconds", () => {
   assert.equal(row.startUtc,"2026-12-20T00:00:00.000Z");
   assert.equal(row.endUtc,"2026-12-27T00:00:00.000Z");
   assert.equal(row.start,1797724800n);
+});
+
+test("public event detail validates ID and hides non-public records", () => {
+  assert.equal(parsePublicEventId("10024"),10024n);
+  for (const id of [0,"0","-1","1.5","abc",10024]) assert.throws(() => parsePublicEventId(id));
+  const row = {ispublic:false,start:1797724800n,end:1798329600n};
+  assert.equal(publicEventDetail([row]),null);
+  assert.equal(publicEventDetail([]),null);
+  assert.equal(publicEventDetail([{...row,ispublic:true}]).startUtc,"2026-12-20T00:00:00.000Z");
 });

@@ -38,10 +38,15 @@ export function parsePublicEventQuery(a: Record<string, unknown>) {
   return [BigInt(start / 1000), BigInt(end / 1000), keyword.trim() ? [keyword.trim()] : [], BigInt(page)] as const;
 }
 
+export function formatPublicEvent<T extends { start: bigint; end: bigint }>(row: T) {
+  return { ...row, startUtc: new Date(Number(row.start) * 1000).toISOString(),
+    endUtc: new Date(Number(row.end) * 1000).toISOString() };
+}
+
 export async function listPublicEvents(a: Record<string, unknown>) {
   const args = parsePublicEventQuery(a);
   const agent = new HttpAgent({ host: "https://ic0.app" });
   const actor = Actor.createActor(idlFactory, { agent, canisterId: ICEVENT_CANISTER_ID });
-  const rows = await actor.getEvents(...args) as Array<{ ispublic: boolean }>;
-  return rows.filter(row => row.ispublic === true);
+  const rows = await actor.getEvents(...args) as Array<{ ispublic: boolean; start: bigint; end: bigint }>;
+  return rows.filter(row => row.ispublic === true).map(formatPublicEvent);
 }

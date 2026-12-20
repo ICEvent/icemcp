@@ -5,6 +5,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { Principal } from "@icp-sdk/core/principal";
 
+import { listPublicEvents } from "./canisters/icevent.js";
 import { createOneBlockActor } from "./canisters/oneblock.js";
 import { createDefundsActor } from "./canisters/defunds.js";
 
@@ -56,6 +57,21 @@ export function createMcpServer(): Server {
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
+      {
+        name: "icevent_list_public_events",
+        description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only; public does not imply registration is open.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            startDate: { type: "string", description: "Start date YYYY-MM-DD UTC" },
+            endDate: { type: "string", description: "End boundary YYYY-MM-DD UTC" },
+            keyword: { type: "string", maxLength: 200 },
+            page: { type: "integer", minimum: 0, maximum: 100, default: 0 },
+          },
+          required: ["startDate", "endDate"],
+          additionalProperties: false,
+        },
+      },
       // ── OneBlock ────────────────────────────────────────────────────────
       {
         name: "oneblock_get_profile",
@@ -247,6 +263,10 @@ export function createMcpServer(): Server {
 
     try {
       switch (name) {
+        case "icevent_list_public_events": {
+          const result = await listPublicEvents(a);
+          return { content: [{ type: "text", text: toText(result) }] };
+        }
         // ── OneBlock ──────────────────────────────────────────────────────
         case "oneblock_get_profile": {
           const actor = createOneBlockActor();

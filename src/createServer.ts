@@ -5,7 +5,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { Principal } from "@icp-sdk/core/principal";
 
-import { listPublicEvents } from "./canisters/icevent.js";
+import { listPublicEvents, getPublicEvent } from "./canisters/icevent.js";
 import { createOneBlockActor } from "./canisters/oneblock.js";
 import { createDefundsActor } from "./canisters/defunds.js";
 
@@ -40,6 +40,8 @@ export function toText(value: unknown): string {
   return JSON.stringify(serialize(value), null, 2);
 }
 
+const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_event"]);
+
 export function createMcpServer(publicOnly = false): Server {
   publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
   const server = new Server(
@@ -70,6 +72,16 @@ export function createMcpServer(publicOnly = false): Server {
             page: { type: "integer", minimum: 0, maximum: 100, default: 0 },
           },
           required: ["startDate", "endDate"],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: "icevent_get_public_event",
+        description: "Read public event details by ID. Returns null for missing or non-public events. Read-only.",
+        inputSchema: {
+          type: "object",
+          properties: { id: { type: "string", pattern: "^[1-9][0-9]{0,29}$" } },
+          required: ["id"],
           additionalProperties: false,
         },
       },
@@ -253,20 +265,24 @@ export function createMcpServer(publicOnly = false): Server {
           "Return current exchange rates used by the Defunds donation system.",
         inputSchema: { type: "object", properties: {} },
       },
-    ].filter(tool => !publicOnly || tool.name === "icevent_list_public_events"),
+    ].filter(tool => !publicOnly || publicTools.has(tool.name)),
   }));
 
   // ─── Tool call handler ─────────────────────────────────────────────────────
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    if (publicOnly && name !== "icevent_list_public_events") {
+    if (publicOnly && !publicTools.has(name)) {
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;
 
     try {
       switch (name) {
+        case "icevent_get_public_event": {
+          const result = await getPublicEvent(a);
+          return { content: [{ type: "text", text: toText(result) }] };
+        }
         case "icevent_list_public_events": {
           const result = await listPublicEvents(a);
           return { content: [{ type: "text", text: toText(result) }] };

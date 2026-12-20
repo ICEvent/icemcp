@@ -25,3 +25,19 @@ test("MCP discovers public event tool and rejects invalid calls", async () => {
     assert.equal(result.isError,true);
   } finally { await client.close(); await server.close(); }
 });
+
+test("public MCP exposes only public event tool and denies other calls", async () => {
+  const server = createMcpServer(true);
+  const client = new Client({name:"test",version:"1.0.0"});
+  const [a,b] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(a);
+    await client.connect(b);
+    assert.deepEqual((await client.listTools()).tools.map(t => t.name), ["icevent_list_public_events"]);
+    for (const name of ["oneblock_get_profile", "defunds_get_all_grants"]) {
+      const result = await client.callTool({name,arguments:{}});
+      assert.equal(result.isError,true);
+      assert.equal(result.content[0].text,"Tool not available");
+    }
+  } finally { await client.close(); await server.close(); }
+});

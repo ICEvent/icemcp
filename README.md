@@ -164,8 +164,10 @@ Add to Gemini CLI's `~/.gemini/settings.json` (merge with existing settings):
 Restart Gemini CLI, run `/mcp` to check discovery, then ask:
 "Use icevent_list_public_events to list public ICEvent events from 2026-12-20 to 2026-12-27."
 
-For a deployed Streamable HTTP server, use `"httpUrl": "https://YOUR-DEPLOYMENT/mcp"` instead of command and args.
+For a deployed Streamable HTTP server, use `"httpUrl": "https://YOUR-DEPLOYMENT/mcp/public"` instead of command and args.
 
 Use `icevent_get_public_event` with a decimal string ID from the list for details. Both tools are anonymous and read-only. Queries use UTC dates and default to page 0. Results include Unix seconds, ISO UTC timestamps and the event's declared `kind` (common, activity, appointment, schedule, itinerary or contract).
 
 Only matching activity records can include `activity.price` (amount and currency) and `activity.attendeeLimit` (positive total limit as a decimal string). Missing values are unknown. Public visibility and capacity do not establish remaining seats, open registration or bookable slots.
+
+After building, optionally run `node scripts/check-public-events.mjs 2026-12-20 2027-01-20 10024` against mainnet. Use an ID visible on the first page of the chosen interval. This live check depends on mutable data and runs separately from the offline tests.

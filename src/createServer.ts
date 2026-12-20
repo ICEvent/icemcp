@@ -5,7 +5,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { Principal } from "@icp-sdk/core/principal";
 
-import { listPublicEvents, getPublicEvent } from "./canisters/icevent.js";
+import { listPublicEvents, getPublicEvent, getRegistrationStatus } from "./canisters/icevent.js";
 import { createOneBlockActor } from "./canisters/oneblock.js";
 import { createDefundsActor } from "./canisters/defunds.js";
 
@@ -40,7 +40,7 @@ export function toText(value: unknown): string {
   return JSON.stringify(serialize(value), null, 2);
 }
 
-const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_event"]);
+const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_event", "icevent_get_registration_status"]);
 
 export function createMcpServer(publicOnly = false): Server {
   publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
@@ -62,7 +62,7 @@ export function createMcpServer(publicOnly = false): Server {
     tools: [
       {
         name: "icevent_list_public_events",
-        description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Never infer remaining seats, registration or booking availability.",
+        description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Use icevent_get_registration_status for activity availability.",
         inputSchema: {
           type: "object",
           properties: {
@@ -77,7 +77,17 @@ export function createMcpServer(publicOnly = false): Server {
       },
       {
         name: "icevent_get_public_event",
-        description: "Read public event details by ID. Returns null for missing or non-public events. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Never infer remaining seats, registration or booking availability.",
+        description: "Read public event details by ID. Returns null for missing or non-public events. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Use icevent_get_registration_status for activity availability.",
+        inputSchema: {
+          type: "object",
+          properties: { id: { type: "string", pattern: "^[1-9][0-9]{0,29}$" } },
+          required: ["id"],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: "icevent_get_registration_status",
+        description: "Check a public activity ID for registration capacity. acceptingRequests means space for new signed-in applicants, subject to approval. Pending requests count. full means zero seats. inactive means ended, finished or canceled. For unknown, report availability unconfirmed. Read-only.",
         inputSchema: {
           type: "object",
           properties: { id: { type: "string", pattern: "^[1-9][0-9]{0,29}$" } },
@@ -279,6 +289,9 @@ export function createMcpServer(publicOnly = false): Server {
 
     try {
       switch (name) {
+        case "icevent_get_registration_status": {
+          return { content: [{ type: "text", text: toText(await getRegistrationStatus(a)) }] };
+        }
         case "icevent_get_public_event": {
           const result = await getPublicEvent(a);
           return { content: [{ type: "text", text: toText(result) }] };

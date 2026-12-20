@@ -24,6 +24,9 @@ export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
     status: IDL.Variant({ new: IDL.Null, confirmed: IDL.Null, finished: IDL.Null, canceled: IDL.Null }),
   });
   return IDL.Service({
+    getPublicActivityCapacity: IDL.Func([IDL.Nat], [IDL.Opt(IDL.Variant({
+      acceptingRequests: IDL.Opt(IDL.Nat), full: IDL.Null, inactive: IDL.Null,
+    }))], ["query"]),
     getEvent: IDL.Func([IDL.Nat], [IDL.Opt(Event)], ["composite_query"]),
     getEvents: IDL.Func([IDL.Nat, IDL.Nat, IDL.Opt(IDL.Text), IDL.Nat], [IDL.Vec(Event)], ["composite_query"]),
   });
@@ -111,4 +114,31 @@ export async function getPublicEvent(a: Record<string, unknown>) {
     throw new Error("ICEvent query failed");
   }) as EventRow[];
   return publicEventDetail(rows);
+}
+
+type Capacity = { acceptingRequests: [] | [bigint] } | { full: null } | { inactive: null };
+
+export function formatRegistrationStatus(rows: Capacity[]) {
+  const snapshot = rows[0];
+  if (!snapshot) return { status: "unknown" };
+  if ("inactive" in snapshot) return { status: "inactive" };
+  if ("full" in snapshot) return { status: "full", remainingSeats: "0" };
+  const left = snapshot.acceptingRequests[0];
+  if (left === 0n) return { status: "full", remainingSeats: "0" };
+  return left === undefined
+    ? { status: "acceptingRequests", unlimited: true }
+    : { status: "acceptingRequests", remainingSeats: left.toString() };
+}
+
+export async function getRegistrationStatus(a: Record<string, unknown>) {
+  const id = parsePublicEventId(a.id);
+  const agent = new HttpAgent({ host: "https://ic0.app" });
+  const actor = Actor.createActor(idlFactory, { agent, canisterId: ICEVENT_CANISTER_ID });
+  try {
+    const rows = await actor.getPublicActivityCapacity(id) as Capacity[];
+    return { id, ...formatRegistrationStatus(rows) };
+  } catch {
+    // Older deployments and transient failures cannot confirm available seats.
+    return { id, status: "unknown", reason: "queryUnavailable" };
+  }
 }

@@ -171,3 +171,9 @@ Use `icevent_get_public_event` with a decimal string ID from the list for detail
 Only matching activity records can include `activity.price` (amount and currency) and `activity.attendeeLimit` (positive total limit as a decimal string). Missing values are unknown. Public visibility and capacity do not establish remaining seats, open registration or bookable slots.
 
 After building, optionally run `node scripts/check-public-events.mjs 2026-12-20 2027-01-20 10024` against mainnet. Use an ID visible on the first page of the chosen interval. This live check depends on mutable data and runs separately from the offline tests.
+
+### Activity registration capacity
+
+After listing public events, call `icevent_get_registration_status` with an activity ID such as `{"id":"10024"}`. Only report space for `acceptingRequests`. The result includes either a decimal `remainingSeats` string or `unlimited: true`. Authentication and approval may still be required. Pending requests count toward capacity. A snapshot reserves no seats.
+
+`full` means zero remaining. `inactive` covers ended, finished and canceled activities. Missing, private, recurring and unsupported events yield `unknown`. A backend without the query or an unavailable service yields `unknown` with `reason: "queryUnavailable"`. Never derive availability from a public event or attendee limit alone.

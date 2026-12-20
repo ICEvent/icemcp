@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { IDL } from "@icp-sdk/core/candid";
-import { idlFactory, parsePublicEventQuery, formatPublicEvent, parsePublicEventId, publicEventDetail } from "../dist/canisters/icevent.js";
+import { formatRegistrationStatus, idlFactory, parsePublicEventQuery, formatPublicEvent, parsePublicEventId, publicEventDetail } from "../dist/canisters/icevent.js";
 import { toText, createMcpServer } from "../dist/createServer.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -34,7 +34,9 @@ test("public MCP exposes only public event tools and denies other calls", async 
   try {
     await server.connect(a);
     await client.connect(b);
-    assert.deepEqual((await client.listTools()).tools.map(t => t.name), ["icevent_list_public_events", "icevent_get_public_event"]);
+    assert.deepEqual((await client.listTools()).tools.map(t => t.name), ["icevent_list_public_events", "icevent_get_public_event", "icevent_get_registration_status"]);
+    const invalid = await client.callTool({name:"icevent_get_registration_status", arguments:{id:"0"}});
+    assert.equal(invalid.isError, true);
     for (const name of ["oneblock_get_profile", "defunds_get_all_grants"]) {
       const result = await client.callTool({name,arguments:{}});
       assert.equal(result.isError,true);
@@ -114,5 +116,24 @@ test("both Candid methods accept wider events and discard private solution field
       assert.equal(rows.length, 1);
       assert.equal(publicEventDetail(rows).kind, kind);
     }
+  }
+});
+
+test("registration wire format distinguishes unknown, inactive, full, finite and unlimited", () => {
+  const method = Object.fromEntries(idlFactory({ IDL })._fields).getPublicActivityCapacity;
+  const wire = IDL.Opt(IDL.Variant({
+    full: IDL.Null, inactive: IDL.Null, acceptingRequests: IDL.Opt(IDL.Nat),
+  }));
+  for (const [input, expected] of [
+    [[], { status: "unknown" }],
+    [[{ inactive: null }], { status: "inactive" }],
+    [[{ full: null }], { status: "full", remainingSeats: "0" }],
+    [[{ acceptingRequests: [0n] }], { status: "full", remainingSeats: "0" }],
+    [[{ acceptingRequests: [] }], { status: "acceptingRequests", unlimited: true }],
+    [[{ acceptingRequests: [9007199254740993n] }],
+      { status: "acceptingRequests", remainingSeats: "9007199254740993" }],
+  ]) {
+    const [decoded] = IDL.decode(method.retTypes, IDL.encode([wire], [input]));
+    assert.deepEqual(formatRegistrationStatus(decoded), expected);
   }
 });

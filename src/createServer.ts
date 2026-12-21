@@ -1,3 +1,4 @@
+import { proposalTool } from "./tourWorkflow.js";
 import { previewTool, privateTools, type privateReader } from "./private.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
@@ -61,7 +62,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(reader && !publicOnly ? [...privateTools, previewTool] : []),
+      ...(reader && !publicOnly ? [...privateTools, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
         description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Use icevent_get_registration_status for activity availability.",
@@ -290,7 +291,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
     const a = (args ?? {}) as Record<string, unknown>;
     if (reader && !publicOnly && name.startsWith("icevent_private_")) {
       try {
-        return { content: [{ type: "text", text: toText(await reader(name, a)) }] };
+        return { content: [{ type: "text", text: toText(name === proposalTool.name && "propose" in reader && typeof reader.propose === "function" ? await reader.propose(a) : await reader(name, a)) }] };
       } catch {
         return { content: [{ type: "text", text: "Private request failed. Check arguments, access and service availability." }], isError: true };
       }

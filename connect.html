@@ -16,7 +16,11 @@ button{background:#165fd7;color:white;cursor:pointer;border:none}button:disabled
 <section id="settings" hidden>
 <p id="account"></p>
 <label>日历 ID <input id="calendar" inputmode="numeric" required pattern="[1-9][0-9]{0,19}"></label>
-<small>授权后，此账户下获得读取许可的客户端可查询所选日历，最长 15 分钟。新授权会替换旧授权。服务器将暂存可代表你签名的会话密钥。只读和日历限制由 MCP 服务执行，Internet Identity 委托本身权限更广。请仅使用你信任的服务。</small>
+<small>授权后，此账户下获得读取许可的客户端可查询所选日历，最长 15 分钟。新授权会替换旧授权。服务器将暂存可代表你签名的会话密钥。启用提案功能时，确认写入会修改日历。工具和日历限制由 MCP 服务执行，Internet Identity 委托本身权限更广。请仅使用你信任的服务。</small>
 <button id="grant">通过 Internet Identity 授权</button>
-<button id="revoke">撤销授权</button></section></main>
+<button id="revoke">撤销授权</button></section>
+<section hidden id="tours"><h2>旅行团提案</h2>
+<button id="refresh">查看待确认提案</button>
+<div id="pending"></div><pre style="white-space:pre-wrap;overflow-wrap:anywhere" id="details"></pre>
+<button hidden id="approve">确认写入 ICEvent</button></section></main>
 <script type="module" src="/connect.js"></script></html>

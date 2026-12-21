@@ -1,3 +1,4 @@
+import { signedWorkflow } from "../src/tourWorkflow.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { Ed25519KeyIdentity } from "@icp-sdk/core/identity";
@@ -31,6 +32,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     try { cfg = config(); } catch { return stop(503); }
     if (!cfg) return stop(404);
     if (req.headers.origin && req.headers.origin !== cfg.origin) return stop(403);
+    const tours = cfg.dynamic && process.env.ICEVENT_TOUR_PROPOSALS === "true";
     const client = process.env.ICEVENT_BINDING_CLIENT;
     if (manage && (!cfg.dynamic || !client)) return stop(404);
     if (manage && req.method === "GET") {
@@ -39,7 +41,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
       const derivationOrigin = process.env.ICEVENT_DERIVATION_ORIGIN;
       if (![authorize,token].every(u=>u?.startsWith("https://"))) return stop(503);
       res.setHeader("Content-Type","application/json");
-      res.end(JSON.stringify({client,authorize,token,derivationOrigin,resource:cfg.resource}));
+      res.end(JSON.stringify({client,authorize,token,derivationOrigin,tours,resource:cfg.resource}));
       return;
     }
     if (manage && (req.method !== "POST" || req.headers.origin !== cfg.origin)) return stop(403);
@@ -47,7 +49,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
       if (req.method !== "GET") return stop(405);
       res.setHeader("Content-Type","application/json");
       res.end(JSON.stringify({resource: cfg.resource, authorization_servers: [cfg.issuer],
-        scopes_supported: [scope], bearer_methods_supported: ["header"]}));
+        scopes_supported: tours ? [scope,"icevent.propose"] : [scope], bearer_methods_supported: ["header"]}));
       return;
     }
     const deny = (code: number) => {
@@ -70,12 +72,19 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         const session = binding(cfg.issuer,cfg.resource,payload.sub);
         if (manage) {
           if (payload.client_id !== client) return stop(403);
-          const body = (req as IncomingMessage & {body?:{action:string;calendar:string;chain:string}}).body;
+          const body = (req as IncomingMessage & {body?:{action:string;calendar:string;chain:string;op:string;id:string;digest:string}}).body;
           res.setHeader("Content-Type","application/json");
           switch (body?.action) {
             case "begin": return void res.end(JSON.stringify(await session.begin(body.calendar)));
             case "finish": return void res.end(JSON.stringify(await session.finish(body.chain)));
             case "revoke": return void res.end(JSON.stringify(await session.revoke()));
+            case "tour": {
+              if (!tours || !String(payload.scope).split(" ").includes("icevent.approve")) return stop(403);
+              const active = await session.read();
+              if (!active) return stop(403);
+              const flow = signedWorkflow(active.calendar,active.identity);
+              return void res.end(await flow.manage(body.op,body.id,body.digest));
+            }
             case "status": {
               const active = await session.read();
               return void res.end(JSON.stringify({sub:payload.sub,calendar:active?.calendar,until:active?.until}));
@@ -86,6 +95,11 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         const active = await session.read();
         if (!active) return stop(403);
         reader = factory([active.calendar],active.identity);
+        if (tours && payload.scope.split(" ").includes("icevent.propose")) {
+          const {propose} = signedWorkflow(active.calendar,active.identity);
+          reader = Object.assign((name:string,args:Record<string,unknown>) =>
+            factory([active.calendar],active.identity)(name,args), {propose});
+        }
       } else {
         const matches: Binding[] = cfg.bindings.filter((b: Binding) => b.sub === payload.sub);
         if (matches.length !== 1) return stop(403);

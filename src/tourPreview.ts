@@ -10,7 +10,7 @@ const fields = z.strictObject({
 const route = z.strictObject({day:z.int().min(1).max(999),from:label,
   via:z.string().max(256).optional(),to:label});
 const routes = z.array(route).min(1).max(366);
-const input = z.strictObject({calendar:nat, draft:z.discriminatedUnion("operation",[
+export const input = z.strictObject({calendar:nat, draft:z.discriminatedUnion("operation",[
   z.strictObject({operation:z.literal("create"),values:fields,routes:routes.optional()}),
   z.strictObject({operation:z.literal("edit"),id:nat,values:fields.partial()}),
   z.strictObject({operation:z.literal("import"),id:nat,routes})

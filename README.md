@@ -293,3 +293,21 @@ against the source before use. No bookings or contact fields are replaced.
 {"operation":"edit","id":"7","values":{"adult":"5"}}
 {"operation":"import","id":"7","routes":[{"day":1,"from":"Vancouver","via":"Squamish","to":"Whistler"}]}
 ```
+
+### Optional Tour V1 approval workflow
+
+Disabled by default. Requires the Agent methods in icevent_service PR 415,
+II binding mode and ICEVENT_TOUR_PROPOSALS=true. Verify the upgraded Agent
+and Core interfaces in staging before enabling. Grant icevent.read and
+icevent.propose to the MCP client. Reserve icevent.bind and icevent.approve
+for the registered /connect browser client. Sign in again after changing scopes.
+
+Use icevent_private_propose_tour_v1 with the preview input. Create a summary
+first without routes. Unspecified staff, description and address start empty.
+For route imports, booking fields start empty and payment amounts start at zero.
+Review the full payload under /connect and confirm or cancel. A claim is
+single-use per proposal. Repeated submissions can create separate proposals.
+The server executes with the bound user's delegated identity. Existing Core
+ACLs apply. Review checks and Core updates are separate calls. Concurrent
+changes remain possible. Core batch acceptance does not verify each day.
+If a result is uncertain, inspect the calendar before resubmitting.

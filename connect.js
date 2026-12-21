@@ -15,6 +15,9 @@ const manage = (action,fields={}) => json("/api/binding",{method:"POST",
   headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
   body:JSON.stringify({action,...fields})});
 function display(data) {
+  clearReview();
+  el("pending").replaceChildren();
+  el("tours").hidden = !config.tours || !data.until;
   say(data.until ? "已连接日历 " + data.calendar + "，到期时间 " + new Date(data.until).toLocaleString() : "当前没有已连接的日历。");
 }
 async function start() {
@@ -28,7 +31,7 @@ async function start() {
     const challenge = b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier)));
     const url = new URL(config.authorize);
     for (const [k,v] of Object.entries({client_id:config.client,redirect_uri:redirect,response_type:"code",
-      scope:"icevent.bind",resource:config.resource,state,code_challenge:challenge,code_challenge_method:"S256"}))
+      scope:config.tours?"icevent.bind icevent.approve":"icevent.bind",resource:config.resource,state,code_challenge:challenge,code_challenge_method:"S256"}))
       url.searchParams.set(k,v);
     location.assign(url);
   };
@@ -99,3 +102,55 @@ el("revoke").onclick = async () => {
   catch { say("未能确认撤销，请重新登录后重试。"); }
 };
 start().catch(()=>say("授权服务未配置或登录失败，请刷新重试。"));
+
+let generation=0;
+function clearReview(){
+  generation++;
+  el("approve").hidden=true;
+  el("approve").onclick=null;
+  el("details").textContent="";
+}
+const tour=(op,id,digest)=>manage("tour",{op,id,digest});
+el("refresh").onclick=async()=>{
+  clearReview();
+  const list=el("pending");
+  list.replaceChildren();
+  try {
+    const rows=await tour("list");
+    if (!rows.length) list.textContent="暂无待确认提案";
+    for (const {id,kind} of rows) {
+      const open=document.createElement("button"),cancel=document.createElement("button");
+      open.textContent="核对 "+kind+" #"+id;
+      cancel.textContent="取消 #"+id;
+      list.append(open,cancel,document.createElement("br"));
+      cancel.onclick=async()=>{
+        clearReview();
+        try { await tour("cancel",id); el("refresh").click(); }
+        catch { say("取消未确认，请刷新。"); }
+      };
+      open.onclick=async()=>{
+        clearReview();
+        const current=generation;
+        try {
+          const data=await tour("review",id);
+          if (current!==generation) return;
+          const {digest,...details}=data;
+          el("details").textContent=JSON.stringify(details,null,2);
+          el("approve").hidden=false;
+          el("approve").textContent="确认写入日历 "+data.calendar+" · "+kind+" #"+id;
+          el("approve").onclick=async()=>{
+            if (generation!==current) return;
+            clearReview();
+            list.replaceChildren();
+            say("正在提交，请勿重复操作。");
+            try {
+              const r=await tour("approve",id,digest);
+              say(r.status==="accepted"?"Core 已接受，返回值 "+r.result+(r.reported?"":"，提案状态未同步"):
+                r.status==="rejected"?"Core 拒绝写入。":"结果未知，请先核对日历，勿重复提交。");
+            } catch { say("未能确认结果，请核对日历及提案状态，勿重复提交。"); }
+          };
+        } catch { say("无法核对，请检查日历权限或行程冲突。"); }
+      };
+    }
+  } catch { say("无法读取提案，请检查登录和授权状态。"); }
+};

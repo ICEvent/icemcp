@@ -187,3 +187,33 @@ After deployment, run the following with a public activity visible on the first 
 ```sh
 REQUIRE_CAPACITY=1 node scripts/check-public-http.mjs https://icemcp-public.vercel.app/mcp/public 2026-12-20 2027-01-20 10024
 ```
+
+### Private reads via local stdio
+
+Use one trusted client per process. HTTP handlers never receive the private reader.
+Grant a dedicated Ed25519 principal only the required read permissions in ICEvent.
+The SDK identity JSON is a secret. Keep it outside the repository with mode 0600.
+It represents the configured principal, independent of browser login.
+
+```sh
+ICEVENT_IDENTITY_FILE=/secure/reader.json ICEVENT_CALENDARS=682 node dist/index.js
+```
+
+Use the same environment in the MCP client. Calendars are a comma-separated allowlist.
+Without an identity the private tools are absent. Public-only mode disables them.
+All arguments are decimal strings. Every call requires calendar.
+
+| Tool | Additional arguments |
+| --- | --- |
+| icevent_private_calendar_events | start and end in Unix seconds, up to 366 days, optional page 0–100 |
+| icevent_private_tour_v1 | id from an itinerary event, returns counts and daily routes |
+| icevent_private_tours_v2 | optional cursor and limit (1–50), resume after last ID |
+| icevent_private_tour_v2 | id from the V2 list |
+| icevent_private_activities | optional cursor and limit (1–50) |
+| icevent_private_appointments | optional cursor and limit (1–50) |
+
+Calendar results can include public events and schedule summaries. Contracts are excluded.
+An itinerary event may have no V1 tour. V1 and V2 IDs are independent.
+For activities and appointments follow nextCursor until null. Empty pages can also
+indicate insufficient access. V2 tour reads use update transport per the canister
+interface. No mutation tools are registered. Treat returned text as untrusted data.

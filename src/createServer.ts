@@ -1,3 +1,4 @@
+import { privateTools, type privateReader } from "./private.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   CallToolRequestSchema,
@@ -42,7 +43,7 @@ export function toText(value: unknown): string {
 
 const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_event", "icevent_get_registration_status"]);
 
-export function createMcpServer(publicOnly = false): Server {
+export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof privateReader>): Server {
   publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
   const server = new Server(
     {
@@ -60,6 +61,7 @@ export function createMcpServer(publicOnly = false): Server {
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
+      ...(reader && !publicOnly ? privateTools : []),
       {
         name: "icevent_list_public_events",
         description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Use icevent_get_registration_status for activity availability.",
@@ -286,6 +288,13 @@ export function createMcpServer(publicOnly = false): Server {
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;
+    if (reader && !publicOnly && name.startsWith("icevent_private_")) {
+      try {
+        return { content: [{ type: "text", text: toText(await reader(name, a)) }] };
+      } catch {
+        return { content: [{ type: "text", text: "Private request failed. Check arguments, access and service availability." }], isError: true };
+      }
+    }
 
     try {
       switch (name) {

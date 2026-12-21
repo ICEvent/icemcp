@@ -69,30 +69,39 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     let reader;
     try {
       if (cfg.dynamic) {
-        const session = binding(cfg.issuer,cfg.resource,payload.sub);
+        const subject = payload.sub;
+        const resources = payload.resources;
+        if (!Array.isArray(resources) || !resources.length ||
+            !resources.every(r => typeof r === "string" && /^calendar:[1-9][0-9]{0,19}$/.test(r))) return stop(403);
+        const allowed = (calendar:string) => resources.includes("calendar:"+calendar);
+        const session = binding(cfg.issuer,cfg.resource,subject);
+        const read = async () => {
+          const active = await session.read();
+          return active && allowed(active.calendar) && active.identity.getPrincipal().toText() === subject ? active : undefined;
+        };
         if (manage) {
           if (payload.client_id !== client) return stop(403);
           const body = (req as IncomingMessage & {body?:{action:string;calendar:string;chain:string;op:string;id:string;digest:string}}).body;
           res.setHeader("Content-Type","application/json");
           switch (body?.action) {
-            case "begin": return void res.end(JSON.stringify(await session.begin(body.calendar)));
-            case "finish": return void res.end(JSON.stringify(await session.finish(body.chain)));
+            case "begin": if (!allowed(body.calendar)) return stop(403); return void res.end(JSON.stringify(await session.begin(body.calendar)));
+            case "finish": return void res.end(JSON.stringify(await session.finish(body.chain, allowed)));
             case "revoke": return void res.end(JSON.stringify(await session.revoke()));
             case "tour": {
               if (!tours || !String(payload.scope).split(" ").includes("icevent.approve")) return stop(403);
-              const active = await session.read();
+              const active = await read();
               if (!active) return stop(403);
               const flow = signedWorkflow(active.calendar,active.identity);
               return void res.end(await flow.manage(body.op,body.id,body.digest));
             }
             case "status": {
-              const active = await session.read();
+              const active = await read();
               return void res.end(JSON.stringify({sub:payload.sub,calendar:active?.calendar,until:active?.until}));
             }
             default: return stop(400);
           }
         }
-        const active = await session.read();
+        const active = await read();
         if (!active) return stop(403);
         reader = factory([active.calendar],active.identity);
         if (tours && payload.scope.split(" ").includes("icevent.propose")) {

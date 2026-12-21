@@ -56,13 +56,13 @@ export function binding(issuer:string, resource:string, sub:string, command = re
       if (await command("SET",id+":pending",value,"EX",180) !== "OK") throw Error();
       return {publicKey:Array.from(key.getPublicKey().toDer())};
     },
-    async finish(chain:string) {
+    async finish(chain:string, allowed:(calendar:string)=>boolean = ()=>false) {
       const raw = await command("GET",id+":pending");
       if (typeof raw !== "string" || typeof chain !== "string" || chain.length > 32768) throw Error();
       const session = await open(raw);
       session.chain = chain;
       const identity = restore(session);
-      if (!await verify(identity,session.calendar)) throw Error();
+      if (identity.getPrincipal().toText() !== sub || !allowed(session.calendar) || !await verify(identity,session.calendar)) throw Error();
       session.until = Math.min(Date.now()+900000,...DelegationChain.fromJSON(chain).delegations
         .map(d=>Number(d.delegation.expiration/1000000n)));
       const ttl = session.until-Date.now();

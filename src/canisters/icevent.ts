@@ -3,12 +3,23 @@ import { IDL } from "@icp-sdk/core/candid";
 
 export const ICEVENT_CANISTER_ID = "ukvuy-5aaaa-aaaaj-qabva-cai";
 
-// Candid record width subtyping deliberately excludes owner, attachments,
-// and Solution payloads from the external agent's response.
+// Decode only public display fields. Discard unrelated solution payloads.
 export const idlFactory: IDL.InterfaceFactory = ({ IDL }) => {
+  const Activity = IDL.Record({
+    price: IDL.Record({ amount: IDL.Float64, currency: IDL.Text }),
+    attendeelimit: IDL.Nat,
+  });
   const Event = IDL.Record({
     id: IDL.Nat, title: IDL.Text, start: IDL.Nat, end: IDL.Nat,
     tz: IDL.Text, allday: IDL.Bool, ispublic: IDL.Bool,
+    etype: IDL.Variant({
+      common: IDL.Null, activity: IDL.Null, appointment: IDL.Null,
+      schedule: IDL.Null, itinerary: IDL.Null, contract: IDL.Null,
+    }),
+    solution: IDL.Variant({
+      common: IDL.Null, activity: Activity, appointment: IDL.Reserved,
+      schedule: IDL.Reserved, itinerary: IDL.Reserved, contract: IDL.Reserved,
+    }),
     location: IDL.Variant({ url: IDL.Text, geo: IDL.Text, address: IDL.Text }),
     status: IDL.Variant({ new: IDL.Null, confirmed: IDL.Null, finished: IDL.Null, canceled: IDL.Null }),
   });
@@ -39,16 +50,44 @@ export function parsePublicEventQuery(a: Record<string, unknown>) {
   return [BigInt(start / 1000), BigInt(end / 1000), keyword.trim() ? [keyword.trim()] : [], BigInt(page)] as const;
 }
 
-export function formatPublicEvent<T extends { start: bigint; end: bigint }>(row: T) {
-  return { ...row, startUtc: new Date(Number(row.start) * 1000).toISOString(),
-    endUtc: new Date(Number(row.end) * 1000).toISOString() };
+type EventRow = {
+  id: bigint; title: string; start: bigint; end: bigint;
+  tz: string; allday: boolean; ispublic: boolean;
+  location: Record<string, string>; status: Record<string, null>;
+  etype: Record<string, null>;
+  solution: { activity?: {
+    price: { amount: number; currency: string };
+    attendeelimit: bigint;
+  } };
+};
+
+export function formatPublicEvent(row: EventRow) {
+  const { id, title, start, end, tz, allday, ispublic, location, status } = row;
+  const kind = Object.keys(row.etype)[0];
+  const base = {
+    id, title, start, end, tz, allday, ispublic, location, status, kind,
+    startUtc: new Date(Number(start) * 1000).toISOString(),
+    endUtc: new Date(Number(end) * 1000).toISOString(),
+  };
+  const activity = row.solution.activity;
+  if (kind !== "activity" || !activity) return base;
+
+  const { amount, currency } = activity.price;
+  const details: { price?: { amount: number; currency: string }; attendeeLimit?: bigint } = {};
+  if (Number.isFinite(amount) && amount >= 0 && currency.trim())
+    details.price = { amount, currency: currency.trim() };
+  if (activity.attendeelimit > 0n) details.attendeeLimit = activity.attendeelimit;
+  return Object.keys(details).length ? { ...base, activity: details } : base;
 }
 
 export async function listPublicEvents(a: Record<string, unknown>) {
   const args = parsePublicEventQuery(a);
   const agent = new HttpAgent({ host: "https://ic0.app" });
   const actor = Actor.createActor(idlFactory, { agent, canisterId: ICEVENT_CANISTER_ID });
-  const rows = await actor.getEvents(...args) as Array<{ ispublic: boolean; start: bigint; end: bigint }>;
+  const rows = await actor.getEvents(...args).catch(() => {
+    // A Candid decoding error can include the original response.
+    throw new Error("ICEvent query failed");
+  }) as EventRow[];
   return rows.filter(row => row.ispublic === true).map(formatPublicEvent);
 }
 
@@ -58,7 +97,7 @@ export function parsePublicEventId(value: unknown): bigint {
   return BigInt(value);
 }
 
-export function publicEventDetail<T extends { ispublic: boolean; start: bigint; end: bigint }>(rows: T[]) {
+export function publicEventDetail(rows: EventRow[]) {
   const row = rows[0];
   return row?.ispublic === true ? formatPublicEvent(row) : null;
 }
@@ -67,6 +106,9 @@ export async function getPublicEvent(a: Record<string, unknown>) {
   const id = parsePublicEventId(a.id);
   const agent = new HttpAgent({ host: "https://ic0.app" });
   const actor = Actor.createActor(idlFactory, { agent, canisterId: ICEVENT_CANISTER_ID });
-  const rows = await actor.getEvent(id) as Array<{ ispublic: boolean; start: bigint; end: bigint }>;
+  const rows = await actor.getEvent(id).catch(() => {
+    // A Candid decoding error can include the original response.
+    throw new Error("ICEvent query failed");
+  }) as EventRow[];
   return publicEventDetail(rows);
 }

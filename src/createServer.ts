@@ -62,7 +62,7 @@ export function createMcpServer(publicOnly = false): Server {
     tools: [
       {
         name: "icevent_list_public_events",
-        description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only; public does not imply registration is open.",
+        description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Never infer remaining seats, registration or booking availability.",
         inputSchema: {
           type: "object",
           properties: {
@@ -77,7 +77,7 @@ export function createMcpServer(publicOnly = false): Server {
       },
       {
         name: "icevent_get_public_event",
-        description: "Read public event details by ID. Returns null for missing or non-public events. Read-only.",
+        description: "Read public event details by ID. Returns null for missing or non-public events. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Never infer remaining seats, registration or booking availability.",
         inputSchema: {
           type: "object",
           properties: { id: { type: "string", pattern: "^[1-9][0-9]{0,29}$" } },

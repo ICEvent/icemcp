@@ -14,8 +14,8 @@ type VercelIncomingMessage = IncomingMessage & { body?: unknown };
  * across requests — each invocation is fully self-contained.  This is the
  * correct model for Vercel serverless functions where instances are ephemeral.
  */
-async function createStatelessHandler(publicOnly: boolean) {
-  const server = createMcpServer(publicOnly);
+async function createStatelessHandler(publicOnly: boolean, reader?: Parameters<typeof createMcpServer>[1]) {
+  const server = createMcpServer(publicOnly, reader);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
   });
@@ -26,22 +26,23 @@ async function createStatelessHandler(publicOnly: boolean) {
 export async function handleMcp(
   req: VercelIncomingMessage,
   res: ServerResponse,
-  publicOnly = false
+  publicOnly = false,
+  reader?: Parameters<typeof createMcpServer>[1]
 ): Promise<void> {
   if (req.method === "POST") {
-    const { server, transport } = await createStatelessHandler(publicOnly);
+    const { server, transport } = await createStatelessHandler(publicOnly, reader);
     // Vercel pre-parses JSON bodies; pass the parsed body directly so the
     // transport does not attempt to re-read the already-consumed stream.
+    res.once("close", () => server.close());
     await transport.handleRequest(req, res, req.body);
-    res.on("finish", () => server.close());
     return;
   }
 
   if (req.method === "GET") {
     // SSE streaming endpoint — each long-lived connection gets its own server.
-    const { server, transport } = await createStatelessHandler(publicOnly);
+    const { server, transport } = await createStatelessHandler(publicOnly, reader);
+    res.once("close", () => server.close());
     await transport.handleRequest(req, res);
-    res.on("finish", () => server.close());
     return;
   }
 

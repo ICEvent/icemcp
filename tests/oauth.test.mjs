@@ -69,7 +69,9 @@ test("OAuth resource discovery, rejection and concurrent principal isolation", a
   assert.equal(await status({scope:"icevent.bind",client_id:"agent"}),403);
   const browser = {scope:"icevent.bind",client_id:"browser"};
   assert.equal(await status(browser,"https://other.example"),403);
-  assert.equal(await status(browser),400);
+  assert.equal(await status(browser),403);
+  assert.equal(await status({...browser,resources:["calendar:*"]}),403);
+  assert.equal(await status({...browser,resources:["calendar:682"]}),400);
   assert.equal((await call(await sign("0",browser))).status,403);
   process.env.MCP_PUBLIC_ONLY="true";
   assert.equal((await call(await sign("0"))).status,404);

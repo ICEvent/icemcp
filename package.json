@@ -9,7 +9,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && tsc --ignoreConfig --target ES2022 --module NodeNext --strict --skipLibCheck --types node --rootDir . --outDir dist/http api/public-mcp.ts api/private-metadata.ts && node --test tests/*.test.mjs",
+    "test": "npm run build && tsc --ignoreConfig --target ES2022 --module NodeNext --strict --skipLibCheck --types node --rootDir . --outDir dist/http api/public-mcp.ts api/private-metadata.ts api/binding.ts && node --test tests/*.test.mjs",
     "start": "node dist/index.js",
     "dev": "tsc && node dist/index.js"
   },

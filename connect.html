@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>ICEvent · 授权管理</title>
+<style>
+body{background:#f4f6fa;color:#172842;font:16px/1.65 system-ui;margin:8vh auto;padding:24px;max-width:510px}
+main{background:white;padding:28px;border-radius:24px;box-shadow:0 10px 50px #213c6610}
+b{color:#126254}h1{font-size:26px}p{overflow-wrap:anywhere}
+input,button{padding:12px;border-radius:10px;border:1px solid #bcc7d8;font:inherit;margin:6px 0}
+button{background:#165fd7;color:white;cursor:pointer;border:none}button:disabled{opacity:.5}
+#revoke{background:#fff1ee;color:#a32b17}small{display:block;margin:12px 0;color:#576478}
+</style>
+<main><b>ICEvent / MCP</b><h1>连接私人日历</h1>
+<p id="message" role="status">正在检查授权服务…</p>
+<button id="login" hidden>登录授权账户</button>
+<section id="settings" hidden>
+<p id="account"></p>
+<label>日历 ID <input id="calendar" inputmode="numeric" required pattern="[1-9][0-9]{0,19}"></label>
+<small>授权后，此账户下获得读取许可的客户端可查询所选日历，最长 15 分钟。新授权会替换旧授权。服务器将暂存可代表你签名的会话密钥。只读和日历限制由 MCP 服务执行，Internet Identity 委托本身权限更广。请仅使用你信任的服务。</small>
+<button id="grant">通过 Internet Identity 授权</button>
+<button id="revoke">撤销授权</button></section></main>
+<script type="module" src="/connect.js"></script></html>

@@ -243,3 +243,39 @@ Cross-origin browser requests are rejected. Use a server-side MCP client.
 The IC sees the mapped reader principal. Remove its IC permissions to revoke
 access immediately and remove its binding on redeploy. JWTs are verified locally
 without introspection. OAuth consent and IC permissions must both be provisioned.
+
+### Self-service Internet Identity binding (opt-in)
+
+Use a dedicated trusted HTTPS deployment. Keep the OAuth issuer, JWKS and
+origin settings above. Set ICEVENT_BINDING_MODE=ii to ignore static bindings.
+This mode requires the following settings.
+
+- ICEVENT_BINDING_CLIENT identifies a registered browser OAuth client with
+  authorization code + S256 PKCE, CORS token exchange and an exact redirect
+  URI of the MCP origin followed by /connect. Configure ICEVENT_AUTHORIZE_URL
+  and ICEVENT_TOKEN_URL with the issuer's HTTPS endpoints.
+- Restrict icevent.bind to this client. Include client_id in its access tokens.
+  Both browser and MCP clients must receive the same stable user sub for the
+  same issuer and MCP audience. Grant agents only icevent.read.
+- ICEVENT_REDIS_URL and ICEVENT_REDIS_TOKEN select a private Redis REST
+  endpoint supporting JSON command arrays, EVAL and atomic expiry. Use a
+  single primary. Set ICEVENT_BINDING_KEY to 32 random bytes encoded as
+  base64url in the deployment secret store. Never log request bodies or tokens.
+- Set ICEVENT_DERIVATION_ORIGIN to the existing ICEvent login origin only
+  after that origin authorizes this trusted MCP origin via Internet Identity
+  alternative origins. Otherwise the MCP origin gets its own principal,
+  which must already be a member of the chosen calendar.
+
+Open /connect, log in with the same OAuth account as the MCP client and
+approve one calendar with Internet Identity. Confirm the active calendar and
+expiry, then list calendar events with the MCP client. Revoke on /connect
+and verify the next private call returns 403. A new binding replaces the old
+one for all read-authorized clients of this subject. Reconnect after expiry.
+
+The server holds an encrypted temporary signing key. The delegation itself
+can authorize more than these six reads. Calendar and method limits are
+enforced by this trusted server. Prefer a dedicated read-only IC principal.
+Revocation deletes pending and active server sessions. It cannot recall
+in-flight requests or invalidate a copied delegation and key before expiry.
+The server checks getMyCalendarRole before activation. Grant-only access,
+target-restricted delegation chains and automatic renewal are unsupported.

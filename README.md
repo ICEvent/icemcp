@@ -273,9 +273,23 @@ and verify the next private call returns 403. A new binding replaces the old
 one for all read-authorized clients of this subject. Reconnect after expiry.
 
 The server holds an encrypted temporary signing key. The delegation itself
-can authorize more than these six reads. Calendar and method limits are
+can authorize more than these read-only tools. Calendar and method limits are
 enforced by this trusted server. Prefer a dedicated read-only IC principal.
 Revocation deletes pending and active server sessions. It cannot recall
 in-flight requests or invalidate a copied delegation and key before expiry.
 The server checks getMyCalendarRole before activation. Grant-only access,
 target-restricted delegation chains and automatic renewal are unsupported.
+
+### Tour V1 previews
+
+Use icevent_private_preview_tour_v1 with calendar and one draft. Examples below
+show the draft object only. These previews never save records or submit agent
+proposals. Creation covers summary fields. Route import accepts structured
+rows only and flags existing days for review. Check one-based day numbering
+against the source before use. No bookings or contact fields are replaced.
+
+```json
+{"operation":"create","values":{"code":"BC01","arrive":"1797800000","departure":"1797900000","tz":"America/Vancouver","days":"2","adult":"4","child":"1","infant":"0"}}
+{"operation":"edit","id":"7","values":{"adult":"5"}}
+{"operation":"import","id":"7","routes":[{"day":1,"from":"Vancouver","via":"Squamish","to":"Whistler"}]}
+```

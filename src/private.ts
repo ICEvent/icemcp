@@ -1,3 +1,5 @@
+import { previewTool, preview } from "./tourPreview.js";
+export { previewTool };
 import { Actor, HttpAgent } from "@icp-sdk/core/agent";
 import { IDL as I } from "@icp-sdk/core/candid";
 import { Ed25519KeyIdentity } from "@icp-sdk/core/identity";
@@ -88,6 +90,7 @@ export function signedReader(allowed: string[], identity: import("@icp-sdk/core/
 
 export function privateReader(allowed: string[], core: Core, solutions: Solutions) {
   return async (name: string, args: Record<string, unknown>) => {
+    if (name === previewTool.name) return preview(args,allowed,core);
     const schema = privateTools.find(tool => tool.name === name)?.inputSchema;
     if (!schema || schema.required.some(k => !Object.hasOwn(args,k)) ||
         Object.entries(args).some(([k,v]) => !Object.hasOwn(schema.properties,k) ||

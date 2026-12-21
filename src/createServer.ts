@@ -1,4 +1,4 @@
-import { privateTools, type privateReader } from "./private.js";
+import { previewTool, privateTools, type privateReader } from "./private.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   CallToolRequestSchema,
@@ -61,7 +61,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(reader && !publicOnly ? privateTools : []),
+      ...(reader && !publicOnly ? [...privateTools, previewTool] : []),
       {
         name: "icevent_list_public_events",
         description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Use icevent_get_registration_status for activity availability.",

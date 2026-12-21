@@ -177,3 +177,13 @@ After building, optionally run `node scripts/check-public-events.mjs 2026-12-20 
 After listing public events, call `icevent_get_registration_status` with an activity ID such as `{"id":"10024"}`. Only report space for `acceptingRequests`. The result includes either a decimal `remainingSeats` string or `unlimited: true`. Authentication and approval may still be required. Pending requests count toward capacity. A snapshot reserves no seats.
 
 `full` means zero remaining. `inactive` covers ended, finished and canceled activities. Missing, private, recurring and unsupported events yield `unknown`. A backend without the query or an unavailable service yields `unknown` with `reason: "queryUnavailable"`. Never derive availability from a public event or attendee limit alone.
+
+### Verify the public HTTP endpoint
+
+Run `npm test` for offline tests. The HTTP test starts the public handler on loopback and substitutes only the canister actor.
+
+After deployment, run the following with a public activity visible on the first page. This makes anonymous read-only requests through the MCP SDK. Strict mode fails on unknown availability.
+
+```sh
+REQUIRE_CAPACITY=1 node scripts/check-public-http.mjs https://icemcp-public.vercel.app/mcp/public 2026-12-20 2027-01-20 10024
+```

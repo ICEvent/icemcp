@@ -190,7 +190,7 @@ REQUIRE_CAPACITY=1 node scripts/check-public-http.mjs https://icemcp-public.verc
 
 ### Private reads via local stdio
 
-Use one trusted client per process. HTTP handlers never receive the private reader.
+Use one trusted client per process. The standard and public HTTP handlers never receive the stdio reader.
 Grant a dedicated Ed25519 principal only the required read permissions in ICEvent.
 The SDK identity JSON is a secret. Keep it outside the repository with mode 0600.
 It represents the configured principal, independent of browser login.
@@ -217,3 +217,29 @@ An itinerary event may have no V1 tour. V1 and V2 IDs are independent.
 For activities and appointments follow nextCursor until null. Empty pages can also
 indicate insufficient access. V2 tour reads use update transport per the canister
 interface. No mutation tools are registered. Treat returned text as untrusted data.
+
+### Optional OAuth resource server
+
+Deploy separately from icemcp-public. The private endpoint is disabled by default.
+Configure an external OAuth issuer with authorization code + PKCE, registered client
+redirects, and user consent for icevent.read. Only allow user grants for this
+resource. This server does not issue tokens or implement Internet Identity delegation.
+
+Set these server-side variables on the private deployment only.
+
+- ICEVENT_MCP_ORIGIN = https://your-domain.example (no trailing slash)
+- ICEVENT_OAUTH_ISSUER = exact HTTPS issuer in the signed JWT
+- ICEVENT_OAUTH_JWKS = issuer public JWKS JSON, updated during key rotation
+- ICEVENT_OAUTH_BINDINGS = secret JSON array of objects with sub (exact OAuth
+  subject string), calendars (array of decimal strings), and identity (SDK
+  Ed25519 identity serialized as a JSON string). Use a different dedicated
+  least-privilege IC reader for each subject. Never use personal or admin keys.
+
+Point clients to /mcp/private. Metadata is available at
+/.well-known/oauth-protected-resource/mcp/private. Send short-lived RS256 or
+ES256 at+jwt access tokens via Authorization Bearer with exp, sub, matching iss,
+audience equal to the full private endpoint URL and scope icevent.read.
+Cross-origin browser requests are rejected. Use a server-side MCP client.
+The IC sees the mapped reader principal. Remove its IC permissions to revoke
+access immediately and remove its binding on redeploy. JWTs are verified locally
+without introspection. OAuth consent and IC permissions must both be provisioned.

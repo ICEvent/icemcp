@@ -77,6 +77,10 @@ export function configurePrivate() {
   } catch {
     throw Error("Cannot load ICEvent identity");
   }
+  return signedReader(allowed, identity);
+}
+
+export function signedReader(allowed: string[], identity: Ed25519KeyIdentity) {
   const agent = new HttpAgent({ host: "https://ic0.app", identity });
   return privateReader(allowed, Actor.createActor<Core>(coreIDL, {agent, canisterId: ICEVENT_CANISTER_ID}),
     Actor.createActor<Solutions>(solutionsIDL, {agent, canisterId: "fkyth-qaaaa-aaaaj-qsnma-cai"}));

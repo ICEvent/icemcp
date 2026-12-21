@@ -1,6 +1,8 @@
 {
   "outputDirectory": ".",
   "rewrites": [
+    { "source": "/mcp/private", "destination": "/api/private-mcp" },
+    { "source": "/.well-known/oauth-protected-resource/mcp/private", "destination": "/api/private-metadata" },
     {
       "source": "/mcp/public",
       "destination": "/api/public-mcp"

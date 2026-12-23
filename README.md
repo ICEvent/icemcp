@@ -318,7 +318,7 @@ If a result is uncertain, inspect the calendar before resubmitting.
 The current ICEAuth-backed private MCP endpoint is
 https://icemcp-private.vercel.app/mcp/private. It uses user-approved calendar
 grants and exposes seven original read-only tools, local Tour Draft Validation,
-and read-only Records Audit. No additional OAuth scope is required.
+read-only Records Audit, and read-only Tour Draft Comparison. No additional OAuth scope is required.
 The legacy static and II binding modes described above are separate configurations;
 their preview and proposal tools are not available on this deployment.
 
@@ -362,3 +362,20 @@ IDs, timestamps, traveller counts, state and public flags. Full ACL/member
 coverage, payment, booking, contract, operational and history fields are not
 assessed. This is a data quality and visible access-indicator review, not security
 or compliance certification. No import or remediation is attempted.
+
+### Phase 7B: GPT native Tour Draft comparison (read-only)
+
+Use the existing ICEAuth private connection and scope icevent.read. Once
+a Tour V1 candidate is selected, call icevent_private_compare_tour_draft
+with {calendar, id, draft}. Inputs use the same decimal IDs and Tour Draft
+v1 schema as earlier tools. The comparison performs one existing scoped
+tour_v1 read (only calendar and id are forwarded to ICEAuth), checks the
+returned record and route IDs, compares summary and daily route fields,
+and returns unsaved_comparison plus validation and review notes. It
+does not auto-match candidates, search an entire calendar, modify records,
+or submit proposals. A missing source value is unknown; missing days
+are review indicators, not deletion instructions. Dates compare only
+local calendar dates; exact times and operational/booking fields remain
+unassessed. Invalid, inaccessible or malformed records must not be
+reported as a successful comparison. Public and legacy endpoints do not
+expose this tool. No ICEAuth code or scope changes required.

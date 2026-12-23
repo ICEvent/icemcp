@@ -33,3 +33,18 @@ Keep dates as YYYY-MM-DD, timezone as a named timezone, counts as integers or nu
 Before suggesting a new tour, search the authorized calendar for itinerary candidates over a user-agreed date range. Inspect relevant V1 summaries for tour codes; titles alone do not establish a match. Compare normalized codes and local dates, including changed dates for matching codes. Report all plausible matches and the scan range. A bounded date scan cannot prove global code uniqueness. Failed calls, missing details, pagination caps and unknown access make the scan incomplete. Ask for a wider search or manual verification if necessary.
 
 Present the original and proposed values side by side when a candidate exists. Never choose among ambiguous matches automatically. Do not call an existing record updated, a new record created, or a booking confirmed. Call icevent_private_validate_tour_draft with {draft: <Tour Draft v1>} before presenting a final review. Fix validation errors; surface warnings for staff to resolve. Validation is local and read-only, does not need a calendar ID, and does not authorize or persist anything. If unavailable, describe checks as manual reasoning, not executed validation.
+
+
+## Compare a selected Tour V1
+
+After candidate discovery and explicit target selection, call
+icevent_private_compare_tour_draft with {calendar, id, draft}. The tool reads
+one authorized Tour V1 and compares the source draft with its saved summary
+and daily routes. Review both values and the comparison status before acting.
+Unknown source values never mean clear; draft-only or source-missing days
+never mean automatically add or delete. Dates are local calendar dates, not
+exact arrival/departure times. When dates or timezones differ, review day-number
+alignment manually. Hotel, restaurant, vehicle, guide, driver, booking notes,
+supplier and payment fields are not compared. The tool is read-only and cannot
+create or submit a proposal. If unavailable, show a manual comparison and
+label it as such. A comparison is not a uniqueness check.

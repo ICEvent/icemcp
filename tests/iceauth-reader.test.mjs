@@ -25,14 +25,14 @@ test('deny unapproved calendar and unsupported operation before network',async()
 test('sanitize upstream errors and malformed responses',async()=>{
  for(const response of [()=>Response.json({secret:'hidden'},{status:403}),()=>Response.json({secret:'hidden'}),()=>{throw Error('secret detail')}])await assert.rejects(setup(response)('icevent_private_tour_v1',{calendar:'682',id:'1'}),{message:'Unavailable'});
 });
-test('remote MCP exposes seven data tools, draft validation and records audit and rejects hidden calls',async()=>{
+test('remote MCP exposes seven data tools, draft validation, comparison and records audit and rejects hidden calls',async()=>{
  const reader=setup(async()=>Response.json({result:[]}));
  const server=createMcpServer(false,reader),client=new Client({name:'test',version:'1'});
  const [a,b]=InMemoryTransport.createLinkedPair();
  try{
   await server.connect(a);await client.connect(b);
   const {tools}=await client.listTools();
-  assert.deepEqual(tools.map(t=>t.name).sort(),[...privateTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records'].sort());
+  assert.deepEqual(tools.map(t=>t.name).sort(),[...privateTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records','icevent_private_compare_tour_draft'].sort());
   for(const name of ['icevent_private_preview_tour_v1','icevent_private_propose_tour_v1','oneblock_get_profile','icevent_list_public_events'])assert.equal((await client.callTool({name,arguments:{}})).isError,true);
   assert.notEqual((await client.callTool({name:'icevent_private_activities',arguments:{calendar:'682'}})).isError,true);
  }finally{await client.close();await server.close()}

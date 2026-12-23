@@ -2,7 +2,7 @@ import { Actor, HttpAgent, type Identity } from "@icp-sdk/core/agent";
 import { IDL as I } from "@icp-sdk/core/candid";
 import { createHash } from "node:crypto";
 import { ICEVENT_CANISTER_ID } from "./canisters/icevent.js";
-import { verifySummary } from "./tourImportVerification.js";
+import { verifySummary, verifyImportedRoutes } from "./tourImportVerification.js";
 import { input, preview, previewTool } from "./tourPreview.js";
 
 const n=I.Nat,t=I.Text,f=I.Float64;
@@ -155,7 +155,27 @@ export function workflow(calendar:string,agent:Agent,core:Core) {
     const ok="ok" in result;
     let reported=false;
     try { reported="ok" in await step(ok?"reportSuccess":"reportFailure"); } catch {}
-    return json({status:ok?"accepted":"rejected",reported,result:"ok" in result?result.ok:undefined});
+    let verification:unknown={status:"not_attempted"};
+    if ("ok" in result) {
+      try {
+        if ("ImportItineraries" in a) {
+          const id=a.ImportItineraries[0].id;
+          await existing(id);
+          const project=(rows:Day[])=>rows.map(r=>({day:Number(r.day),from:r.from,via:r.via,to:r.to}));
+          verification=verifyImportedRoutes(
+            {calendar,id:String(id),rows:project(a.ImportItineraries)},
+            {calendar,id:String(id),rows:project(await core.getItineries(id))});
+        } else {
+          const id="CreateTour" in a?result.ok:a.EditTour.id;
+          const expected="CreateTour" in a?a.CreateTour:a.EditTour.values;
+          const actual=await existing(id);
+          const project=(r:Tour)=>({calendar,id:String(id),code:r.code,arrive:String(r.arrive),departure:String(r.departure),tz:r.tz,days:String(r.days),adult:String(r.adult),child:String(r.child),infant:String(r.infant)});
+          const check=verifySummary(project(expected),project(actual));
+          verification={status:check.verified?"verified":"mismatch",...check};
+        }
+      } catch { verification={status:"unknown"}; }
+    }
+    return json({status:ok?"accepted":"rejected",reported,result:"ok" in result?result.ok:undefined,verification,retryAutomatically:false});
   }
   return {propose,manage};
 }

@@ -1,9 +1,18 @@
 {
-  "outputDirectory": ".",
+  "outputDirectory": "public",
   "rewrites": [
-    { "source": "/connect", "destination": "/connect.html" },
-    { "source": "/mcp/private", "destination": "/api/private-mcp" },
-    { "source": "/.well-known/oauth-protected-resource/mcp/private", "destination": "/api/private-metadata" },
+    {
+      "source": "/connect",
+      "destination": "/connect.html"
+    },
+    {
+      "source": "/mcp/private",
+      "destination": "/api/private-mcp"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/mcp/private",
+      "destination": "/api/private-metadata"
+    },
     {
       "source": "/mcp/public",
       "destination": "/api/public-mcp"
@@ -12,5 +21,6 @@
       "source": "/mcp",
       "destination": "/api/mcp"
     }
-  ]
+  ],
+  "buildCommand": "npm run build && node scripts/build-static.mjs"
 }

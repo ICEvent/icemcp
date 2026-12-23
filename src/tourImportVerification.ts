@@ -22,3 +22,22 @@ export function prepareVerifiedRoutes(raw:unknown,expected:unknown,actual:unknow
  if(conflicts.length)return {status:"route_conflict" as const,conflicts};
  return {status:"unsaved_routes" as const,prepared,reviewedSnapshot:target,requiresFreshRead:true};
 }
+
+const routeRow=z.strictObject({day:z.number().int().min(1).max(999),from:z.string(),via:z.string().optional(),to:z.string()});
+export function verifyImportedRoutes(expected:unknown,actual:unknown){
+ const target=z.strictObject({id:nat,calendar:nat,rows:z.array(routeRow).min(1).max(366)}).parse(expected);
+ const plan=target.rows;
+ if(new Set(plan.map(r=>r.day)).size!==plan.length)throw Error("Duplicate planned day");
+ if(actual===null)return {status:"unknown" as const,retryAutomatically:false};
+ const read=z.strictObject({id:nat,calendar:nat,rows:z.array(routeRow)}).parse(actual);
+ if(read.id!==target.id||read.calendar!==target.calendar)throw Error("Read-back target mismatch");
+ const matched:number[]=[],missing:number[]=[],conflicts:number[]=[];
+ for(const row of plan){
+  const found=read.rows.filter(r=>r.day===row.day);
+  if(!found.length)missing.push(row.day);
+  else if(found.length!==1||found[0].from!==row.from||found[0].to!==row.to||(found[0].via??"")!==(row.via??""))conflicts.push(row.day);
+  else matched.push(row.day);
+ }
+ const status=conflicts.length?"conflict":missing.length?(matched.length?"partial":"not_observed"):"verified";
+ return {status,matched,missing,conflicts,retryAutomatically:false};
+}

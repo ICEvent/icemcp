@@ -10,6 +10,8 @@ const redirect='http://127.0.0.1:8765/callback';
 const client_id='icemcp-cli-test';
 const calendar=process.argv[2];
 const expiryTest=process.argv.includes('--expiry');
+const revokeTest=process.argv.includes('--revoke');
+if(expiryTest&&revokeTest){console.error('Run expiry and revocation separately');process.exit(1)}
 const nat=v=>typeof v==='string'&&/^(0|[1-9][0-9]*)$/.test(v);
 const row=(v,id)=>{assert(v&&nat(v.id)&&v.calendar===calendar);if(id!==undefined)assert.equal(v.id,id);};
 if(!/^[1-9][0-9]{0,19}$/.test(calendar??'')){console.error('Usage: node scripts/test-private-e2e.mjs CALENDAR_ID');process.exit(1)}
@@ -81,6 +83,20 @@ try{
   const expired=await fetch(resource,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{authorization:'Bearer '+access_token,'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'icevent_private_activities',arguments:{calendar,limit:'1'}}})});
   assert.equal(expired.status,401);console.log('PASS expired token rejected');
  }else console.log('SKIP expiry: use --expiry');
- console.log('SKIP revocation: separate fixture required');
+ if(revokeTest){
+  stage='Revocation baseline';
+  const args={calendar,limit:'1'};
+  const baseline=await client.callTool({name:'icevent_private_activities',arguments:args});
+  assert(!baseline.isError);assert(payload.exp*1000-Date.now()>60000);
+  stage='Grant revocation';
+  const revoked=await fetch(issuer+'/revoke',{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{authorization:'Bearer '+access_token}});
+  assert.equal(revoked.status,204);console.log('PASS grant revoked');
+  stage='Revoked token read';
+  const after=await client.callTool({name:'icevent_private_activities',arguments:args});
+  assert.equal(after.isError,true);
+  await jwtVerify(access_token,createRemoteJWKSet(new URL(issuer+'/.well-known/jwks.json')),{issuer,audience:resource,algorithms:['RS256'],typ:'at+jwt'});
+  assert(Date.now()<payload.exp*1000);
+  console.log('PASS revoked grant rejects still-valid JWT');
+ }else console.log('SKIP revocation: use --revoke');
 }catch{console.error('FAIL '+stage);process.exitCode=1}
 finally{clearTimeout(timer);server?.close();await client?.close()}

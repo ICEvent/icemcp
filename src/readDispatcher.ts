@@ -1,4 +1,5 @@
-import { IDL as I } from "@icp-sdk/core/candid";
+import type { IDL } from "@icp-sdk/core/candid";
+export function createReadIdls(I: typeof IDL) {
 const n = I.Nat, t = I.Text, opt = I.Opt(n);
 const variant = (...keys: string[]) => I.Variant(Object.fromEntries(keys.map(k => [k, I.Null])));
 const base = { id: n, calendar: n };
@@ -9,22 +10,25 @@ const legacy = I.Record({ ...base, ...counts, code: t, arrive: n, departure: n, 
 const day = I.Record({ id: n, day: n, from: t, via: t, to: t });
 const tour = I.Record({ ...base, code: t, title: t, travellers: I.Record(counts),
   status: variant("draft","confirmed","operating","completed","cancelled","archived") });
-const result = (ok: I.Type) => I.Variant({ ok, err: t });
-function listing(key: string, status: I.VariantClass) {
+const result = (ok: IDL.Type) => I.Variant({ ok, err: t });
+function listing(key: string, status: IDL.VariantClass) {
   const item = I.Record({ [key]: I.Record({ ...base, title: t, status }) });
   return I.Func([opt, I.Opt(status), opt, n], [I.Record({ items: I.Vec(item), nextCursor: opt })], ["composite_query"]);
 }
-export const coreIDL = () => I.Service({
+const coreIDL = () => I.Service({
   getCalendarEvents: I.Func([n,n,n,n], [I.Vec(event)], ["composite_query"]),
   getTour: I.Func([n], [I.Opt(legacy)], ["query"]),
   getItineries: I.Func([n], [I.Vec(day)], ["query"]),
 });
-export const solutionsIDL = () => I.Service({
+const solutionsIDL = () => I.Service({
   listToursV2: I.Func([n,opt,n], [result(I.Vec(tour))], []),
   getTourV2: I.Func([n], [result(tour)], []),
   listActivities: listing("activity", variant("draft","active","completed","cancelled","archived")),
   listAppointments: listing("appointment", variant("proposed","confirmed","completed","cancelled")),
 });
+
+return {coreIDL,solutionsIDL};
+}
 
 const definitions = [
   ["calendar_events", "Visible calendar events including public rows. Unix seconds, page 0–100. Itinerary IDs are V1 candidates. Contracts excluded.", "start end", "page"],

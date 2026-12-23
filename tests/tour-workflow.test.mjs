@@ -79,3 +79,29 @@ test("new route during claim blocks import write",async()=>{
  const result=JSON.parse(await flow.manage("approve","1",digest));
  assert.equal(result.status,"stale_review");assert.equal(calls.length,0);
 });
+
+test("accepted edit with matching read-back verifies",async()=>{
+ const {flow,row,core}=setup();
+ const write=core.editTour;
+ core.editTour=async(...args)=>{const result=await write(...args);row.adult=args[0].adult;return result;};
+ await flow.propose({calendar:"682",draft:{operation:"edit",id:"3",values:{adult:"4"}}});
+ const {digest}=JSON.parse(await flow.manage("review","1"));
+ const result=JSON.parse(await flow.manage("approve","1",digest));
+ assert.equal(result.status,"accepted");assert.equal(result.verification.status,"verified");
+});
+test("accepted edit without matching read-back reports mismatch",async()=>{
+ const {flow}=setup();
+ await flow.propose({calendar:"682",draft:{operation:"edit",id:"3",values:{adult:"4"}}});
+ const {digest}=JSON.parse(await flow.manage("review","1"));
+ const result=JSON.parse(await flow.manage("approve","1",digest));
+ assert.equal(result.status,"accepted");assert.equal(result.verification.status,"mismatch");assert.equal(result.retryAutomatically,false);
+});
+test("accepted import with unavailable read-back is unknown",async()=>{
+ const {flow,core}=setup();
+ const write=core.addMutiItineraries;
+ core.addMutiItineraries=async(...args)=>{const result=await write(...args);core.getItineries=async()=>{throw Error("Unavailable")};return result;};
+ await flow.propose({calendar:"682",draft:{operation:"import",id:"3",routes:[{day:1,from:"A",to:"B"}]}});
+ const {digest}=JSON.parse(await flow.manage("review","1"));
+ const result=JSON.parse(await flow.manage("approve","1",digest));
+ assert.equal(result.status,"accepted");assert.equal(result.verification.status,"unknown");assert.equal(result.retryAutomatically,false);
+});

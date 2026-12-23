@@ -1,0 +1,39 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
+import {iceauthReader} from '../dist/iceauthReader.js';
+import {createMcpServer} from '../dist/createServer.js';
+import {privateTools} from '../dist/readDispatcher.js';
+const key=randomBytes(32).toString('base64url'),issuer='https://auth.example',token='test.token';
+function setup(fetcher){
+ return iceauthReader({issuer,key,token,resources:['calendar:682'],fetcher});
+}
+test('forward scoped read with credentials only to fixed issuer',async()=>{
+ const reader=setup(async(url,opts)=>{
+  assert.equal(url,issuer+'/internal/read');assert.equal(opts.redirect,'error');assert.equal(opts.headers.authorization,'Bearer '+token);assert.equal(opts.headers['x-iceauth-service-key'],key);
+  assert.deepEqual(JSON.parse(opts.body),{calendar:'682',operation:'tour_v1',input:{id:'1'}});
+  return Response.json({result:{id:'1'}});
+ });
+ assert.deepEqual(await reader('icevent_private_tour_v1',{calendar:'682',id:'1'}),{id:'1'});
+});
+test('deny unapproved calendar and unsupported operation before network',async()=>{
+ const reader=setup(()=>assert.fail('unexpected network'));
+ for(const [name,args] of [['icevent_private_tour_v1',{calendar:'999',id:'1'}],['icevent_private_preview_tour_v1',{calendar:'682'}],['icevent_private_tour_v1',{calendar:'682',id:'1',identity:'x'}]])await assert.rejects(reader(name,args));
+});
+test('sanitize upstream errors and malformed responses',async()=>{
+ for(const response of [()=>Response.json({secret:'hidden'},{status:403}),()=>Response.json({secret:'hidden'}),()=>{throw Error('secret detail')}])await assert.rejects(setup(response)('icevent_private_tour_v1',{calendar:'682',id:'1'}),{message:'Unavailable'});
+});
+test('remote MCP exposes exactly six tools and rejects hidden calls',async()=>{
+ const reader=setup(async()=>Response.json({result:[]}));
+ const server=createMcpServer(false,reader),client=new Client({name:'test',version:'1'});
+ const [a,b]=InMemoryTransport.createLinkedPair();
+ try{
+  await server.connect(a);await client.connect(b);
+  const {tools}=await client.listTools();
+  assert.deepEqual(tools.map(t=>t.name).sort(),privateTools.map(t=>t.name).sort());
+  for(const name of ['icevent_private_preview_tour_v1','icevent_private_propose_tour_v1','oneblock_get_profile','icevent_list_public_events'])assert.equal((await client.callTool({name,arguments:{}})).isError,true);
+  assert.notEqual((await client.callTool({name:'icevent_private_activities',arguments:{calendar:'682'}})).isError,true);
+ }finally{await client.close();await server.close()}
+});

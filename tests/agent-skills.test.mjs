@@ -22,7 +22,7 @@ test('documented data tool arguments match live schemas',()=>{
   const row=general.split('\n').find(line=>line.startsWith('| '+tool.name+' |'));
   assert.ok(row,tool.name);
   assert.ok(tool.inputSchema.required.includes('calendar'));
-  const args=[...row.matchAll(/\\b(start|end|page|id|cursor|limit)\\b/g)].map(m=>m[0]);
+  const args=row.split('|')[2].match(/[a-zA-Z_]+/g).filter(word=>['start','end','page','id','cursor','limit'].includes(word));
   assert.deepEqual([...new Set(args)].sort(),Object.keys(tool.inputSchema.properties).filter(k=>k!=='calendar').sort());
   assert.equal(tool.inputSchema.additionalProperties,false);
  }

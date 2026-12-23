@@ -14,7 +14,7 @@ const schemas={
  icevent_private_delete_event:z.strictObject({calendar:id,id,expectedRevision:rev,requestId,confirmDelete:z.literal(true)})
 };
 type Name=keyof typeof schemas;
-const describe=(name:Name,description:string,readOnlyHint:boolean,destructiveHint:boolean)=>({name,description,inputSchema:{...z.toJSONSchema(schemas[name],{target:"draft-7"}),type:"object" as const},annotations:{readOnlyHint,destructiveHint,idempotentHint:readOnlyHint,openWorldHint:true}});
+const describe=(name:Name,description:string,readOnlyHint:boolean,destructiveHint:boolean)=>({name,description,inputSchema:{...z.toJSONSchema(schemas[name],{target:"draft-7"}),type:"object" as const},annotations:{readOnlyHint,destructiveHint,idempotentHint:readOnlyHint,openWorldHint:true},_meta:{securitySchemes:[{type:"oauth2",scopes:readOnlyHint?["icevent.read"]:["icevent.read","icevent.event.write"]}]}});
 export const eventDetailTool=describe("icevent_private_get_event","Read one authorized ordinary (common) Event by calendar and event ID, with its current revision and writableShape. Does not read solution-specific records.",true,false);
 export const eventWriteTools=[
  describe("icevent_private_create_event","Create one private non-recurring ordinary Event. Start/end are Unix seconds; provide explicit timezone and unique UUID v4 requestId. Confirm intended calendar, title and time; never retry an uncertain result automatically.",false,false),

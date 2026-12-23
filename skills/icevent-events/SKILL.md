@@ -11,8 +11,9 @@ events for the relevant date range. Use icevent_private_get_event with calendar
 and exact ID to retrieve a common Event's details and revision. Its writableShape
 indicates a supported record shape, not authorization.
 
-Only use write tools when they are exposed by a separate icevent.event.write
-grant. If missing, offer an unsaved draft; never use alternate tools, principal
+Write tools may be discoverable before write consent. Read-only access cannot
+execute a mutation; complete the requested OAuth consent if a tool asks for it.
+If missing or denied, offer an unsaved draft; never use alternate tools, principal
 credentials, or a broader scope to bypass permission. These tools support private,
 standalone non-recurring common Events only, not Activity, Appointment, Schedule,
 Tour, Contract, recurring events, publication or linked child events.

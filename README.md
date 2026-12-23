@@ -426,14 +426,20 @@ unspecified values, including existing tags, attachments and cost. Public,
 recurring, child and solution-specific events are not writable in this MVP.
 No publication, invitations, recurrence, event status transitions or bulk writes.
 
-Read needs the existing icevent.read grant. Write tools are not registered
-unless ICEVENT_EVENT_WRITE_ENABLED=true on the private MCP deployment and
-the verified access token has exactly icevent.read plus icevent.event.write.
+Read needs the existing icevent.read grant. Write tool descriptions may be
+discovered with a read-only token for the explicitly allowlisted client and
+calendar when the rollout is active. Their OAuth securitySchemes require both
+scopes; a write call without the write scope returns an authentication challenge
+without contacting ICEAuth. Mutation requires the verified access token to have
+exactly icevent.read plus icevent.event.write and only the configured calendar.
 Deploy compatible ICEAuth first with writes disabled, then this MCP, and
 verify read-only access. To enable after review, set ICEAUTH_EVENT_WRITE_ENABLED
-on ICEAuth, register the new scope for the intended client in ICEAUTH_CLIENTS,
-and set ICEVENT_EVENT_WRITE_ENABLED on private MCP. Obtain fresh user consent
-for both scopes and selected editable calendars. Do not change public MCP.
+on ICEAuth. Configure ICEAUTH_EVENT_WRITE_CALENDAR and
+ICEAUTH_EVENT_WRITE_CLIENT_ID to limit the rollout to an existing read-capable
+registered client and a single editable calendar. Set ICEVENT_EVENT_WRITE_ENABLED,
+ICEVENT_EVENT_WRITE_CALENDAR and ICEVENT_EVENT_WRITE_CLIENT_ID on private MCP
+to the matching calendar and client. Obtain fresh user consent for both scopes
+and only that calendar. Refresh the connector tool list if it is cached. Do not change public MCP.
 Existing read-only grants never authorize mutation.
 
 The separate ICEAuth /internal/event-write route checks signed scoped grants,

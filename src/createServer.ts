@@ -1,4 +1,4 @@
-import {eventDetailTool,eventWriteTools,isEventWriteTool} from './eventTools.js';
+import {eventArguments,eventDetailTool,eventWriteTools,isEventWriteTool} from './eventTools.js';
 import { compareDraftTool, compareTourDraft } from "./tourDraftCompare.js";
 import { recordAuditTool, auditRecords } from "./recordAudit.js";
 import { validateDraftTool, validateDraftRequest } from "./tourDraftTool.js";
@@ -53,7 +53,10 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
   const remoteReadOnly = !!reader && "remoteReadOnly" in reader && reader.remoteReadOnly === true;
   const remoteEventWrite=remoteReadOnly&&!!reader&&"remoteEventWrite" in reader&&reader.remoteEventWrite===true;
-  const remoteTools = new Set([...privateTools.map(t=>t.name),calendarDiscoveryTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(remoteEventWrite?eventWriteTools.map(t=>t.name):[])]);
+  const eventWriteCalendar=remoteReadOnly&&reader&&"remoteEventWriteCalendar" in reader&&typeof reader.remoteEventWriteCalendar==="string"?reader.remoteEventWriteCalendar:undefined;
+  const eventWriteChallenge=remoteReadOnly&&reader&&"remoteEventWriteChallenge" in reader&&typeof reader.remoteEventWriteChallenge==="string"?reader.remoteEventWriteChallenge:undefined;
+  const discoverEventWrite=remoteEventWrite||!!(eventWriteCalendar&&eventWriteChallenge);
+  const remoteTools = new Set([...privateTools.map(t=>t.name),calendarDiscoveryTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
   const server = new Server(
     {
       name: "icemcp",
@@ -70,7 +73,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [calendarDiscoveryTool,recordAuditTool,compareDraftTool,eventDetailTool,...(remoteEventWrite?eventWriteTools:[])] : []),
+      ...(remoteReadOnly && !publicOnly ? [calendarDiscoveryTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -299,7 +302,16 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
     }
     const a = (args ?? {}) as Record<string, unknown>;
     if (name === eventDetailTool.name || isEventWriteTool(name)) {
-      if (!reader || !remoteReadOnly || publicOnly || (isEventWriteTool(name)&&!remoteEventWrite)) return {content:[{type:"text",text:"Tool not available"}],isError:true};
+      if (!reader || !remoteReadOnly || publicOnly) return {content:[{type:"text",text:"Tool not available"}],isError:true};
+      if (isEventWriteTool(name)) {
+        // Discovery is not authorization. No read-only token reaches ICEAuth mutation.
+        try { eventArguments(name,a); } catch { return {content:[{type:"text",text:"Invalid Event request."}],isError:true}; }
+        if (eventWriteCalendar!==undefined&&a.calendar!==eventWriteCalendar) return {content:[{type:"text",text:"Event write is not available for this calendar."}],isError:true};
+        if (!remoteEventWrite) {
+          if(eventWriteChallenge&&eventWriteCalendar) return {content:[{type:"text",text:"Event write requires additional OAuth consent in the designated calendar. No event was saved."}],isError:true,_meta:{"mcp/www_authenticate":[eventWriteChallenge]}};
+          return {content:[{type:"text",text:"Tool not available"}],isError:true};
+        }
+      }
       try { return {content:[{type:"text",text:toText(await reader(name,a))}]}; }
       catch { return {content:[{type:"text",text:isEventWriteTool(name)?"Event write unavailable or outcome uncertain. Read the current calendar or event before considering another request; never retry automatically.":"Event unavailable. Check arguments, access and service availability."}],isError:true}; }
     }

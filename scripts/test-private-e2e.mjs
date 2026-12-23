@@ -47,14 +47,20 @@ try{
  await client.connect(new StreamableHTTPClientTransport(new URL(resource),{requestInit:{headers:{Authorization:'Bearer '+access_token}}}));
  console.log('PASS MCP initialize');
  stage='Tool discovery';
- const expected=['calendar_events','tour_v1','tours_v2','tour_v2','activities','appointments'].map(n=>'icevent_private_'+n).sort();
+ const expected=['calendars','calendar_events','tour_v1','tours_v2','tour_v2','activities','appointments'].map(n=>'icevent_private_'+n).sort();
  assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),expected);
- console.log('PASS exactly six tools');
+ console.log('PASS exactly seven tools');
  const read=async(name,args)=>{
   stage=name;
-  const r=await client.callTool({name:'icevent_private_'+name,arguments:{calendar,...args}});
+  const r=await client.callTool({name:'icevent_private_'+name,arguments:name==='calendars'?args:{calendar,...args}});
   assert(!r.isError);assert.equal(r.content.length,1);assert.equal(r.content[0].type,'text');return JSON.parse(r.content[0].text);
  };
+ const discovered=await read('calendars',{});
+ assert(Array.isArray(discovered.items)&&discovered.items.length===1);
+ assert.equal(discovered.items[0].id,calendar);
+ assert(typeof discovered.items[0].name==='string'&&['viewer','editor','admin'].includes(discovered.items[0].role));
+ assert.equal(discovered.nextCursor,null);
+ console.log('PASS authorized calendar discovery');
  const now=Math.floor(Date.now()/1000);
  const events=await read('calendar_events',{start:String(now-30*86400),end:String(now+30*86400)});
  assert(Array.isArray(events));for(const e of events){row(e);assert(nat(e.start)&&nat(e.end)&&typeof e.title==='string'&&typeof e.tz==='string'&&typeof e.ispublic==='boolean');assert(e.etype&&Object.keys(e.etype).length===1&&['common','activity','appointment','schedule','itinerary'].includes(Object.keys(e.etype)[0]));}
@@ -94,6 +100,7 @@ try{
   stage='Revoked token read';
   const after=await client.callTool({name:'icevent_private_activities',arguments:args});
   assert.equal(after.isError,true);
+  assert.equal((await client.callTool({name:'icevent_private_calendars',arguments:{}})).isError,true);
   await jwtVerify(access_token,createRemoteJWKSet(new URL(issuer+'/.well-known/jwks.json')),{issuer,audience:resource,algorithms:['RS256'],typ:'at+jwt'});
   assert(Date.now()<payload.exp*1000);
   console.log('PASS revoked grant rejects still-valid JWT');

@@ -25,15 +25,40 @@ test('deny unapproved calendar and unsupported operation before network',async()
 test('sanitize upstream errors and malformed responses',async()=>{
  for(const response of [()=>Response.json({secret:'hidden'},{status:403}),()=>Response.json({secret:'hidden'}),()=>{throw Error('secret detail')}])await assert.rejects(setup(response)('icevent_private_tour_v1',{calendar:'682',id:'1'}),{message:'Unavailable'});
 });
-test('remote MCP exposes exactly six tools and rejects hidden calls',async()=>{
+test('remote MCP exposes exactly seven tools and rejects hidden calls',async()=>{
  const reader=setup(async()=>Response.json({result:[]}));
  const server=createMcpServer(false,reader),client=new Client({name:'test',version:'1'});
  const [a,b]=InMemoryTransport.createLinkedPair();
  try{
   await server.connect(a);await client.connect(b);
   const {tools}=await client.listTools();
-  assert.deepEqual(tools.map(t=>t.name).sort(),privateTools.map(t=>t.name).sort());
+  assert.deepEqual(tools.map(t=>t.name).sort(),[...privateTools.map(t=>t.name),'icevent_private_calendars'].sort());
   for(const name of ['icevent_private_preview_tour_v1','icevent_private_propose_tour_v1','oneblock_get_profile','icevent_list_public_events'])assert.equal((await client.callTool({name,arguments:{}})).isError,true);
   assert.notEqual((await client.callTool({name:'icevent_private_activities',arguments:{calendar:'682'}})).isError,true);
  }finally{await client.close();await server.close()}
+});
+
+test('discovery forwards null calendar and optional cursor',async()=>{
+ const reader=setup(async(url,opts)=>{
+  assert.equal(url,issuer+'/internal/read');
+  assert.deepEqual(JSON.parse(opts.body),{calendar:null,operation:'calendars',input:{cursor:'5'}});
+  return Response.json({result:{items:[],nextCursor:null}});
+ });
+ assert.deepEqual(await reader('icevent_private_calendars',{cursor:'5'}),{items:[],nextCursor:null});
+});
+test('discovery rejects resource injection and invalid cursors before network',async()=>{
+ const reader=setup(()=>assert.fail('unexpected network'));
+ for(const args of [{calendar:'682'},{cursor:'-1'},{cursor:'1000'},{cursor:5},{resources:['calendar:682']}])await assert.rejects(reader('icevent_private_calendars',args));
+});
+test('discovery hidden outside remote mode',async()=>{
+ for(const publicOnly of [true,false]){
+  const reader=async()=>assert.fail('unexpected reader');
+  const server=createMcpServer(publicOnly,reader),client=new Client({name:'test',version:'1'});
+  const [a,b]=InMemoryTransport.createLinkedPair();
+  try{
+   await server.connect(a);await client.connect(b);
+   assert(!(await client.listTools()).tools.some(t=>t.name==='icevent_private_calendars'));
+   assert.equal((await client.callTool({name:'icevent_private_calendars',arguments:{}})).isError,true);
+  }finally{await client.close();await server.close()}
+ }
 });

@@ -2,6 +2,7 @@ import { Actor, HttpAgent, type Identity } from "@icp-sdk/core/agent";
 import { IDL as I } from "@icp-sdk/core/candid";
 import { createHash } from "node:crypto";
 import { ICEVENT_CANISTER_ID } from "./canisters/icevent.js";
+import { verifySummary } from "./tourImportVerification.js";
 import { input, preview, previewTool } from "./tourPreview.js";
 
 const n=I.Nat,t=I.Text,f=I.Float64;
@@ -58,25 +59,32 @@ export function workflow(calendar:string,agent:Agent,core:Core) {
     const {calendar:_,id:__,location,...rest}=row;
     return {...rest,location:location.address};
   }
-  async function propose(args:unknown) {
+  async function propose(args:unknown, reviewedSnapshot?:unknown) {
     const {draft}=input.parse(args);
     const view=await preview(args,[calendar],core);
     const v=view.values;
     const summary={...v,arrive:BigInt(v.arrive),departure:BigInt(v.departure),days:BigInt(v.days),
       adult:BigInt(v.adult),child:BigInt(v.child),infant:BigInt(v.infant)};
     const person={name:"",phone:[] as []};
+    const checkSnapshot=(id:bigint,old:Tour)=>{
+      if(reviewedSnapshot===undefined)return;
+      const actual={calendar,id:String(id),code:old.code,arrive:String(old.arrive),departure:String(old.departure),tz:old.tz,days:String(old.days),adult:String(old.adult),child:String(old.child),infant:String(old.infant)};
+      if(!verifySummary(reviewedSnapshot,actual).verified)throw Error("Reviewed summary changed");
+    };
     let payload:Action;
     if (draft.operation==="create") {
-      if (draft.routes) throw Error();
+      if (draft.routes || reviewedSnapshot!==undefined) throw Error();
       payload={CreateTour:{...summary,guide:person,driver:person,description:"",location:"",op:""}};
     } else if (draft.operation==="edit") {
       const id=BigInt(draft.id), old=await existing(id);
+      checkSnapshot(id,old);
       if (old.tz!==summary.tz) throw Error();
       const values={...old};
       for (const key of Object.keys(draft.values)) Object.assign(values,{[key]:Reflect.get(summary,key)});
       if (values.departure<=values.arrive) throw Error();
       payload={EditTour:{id,values}};
     } else {
+      if(reviewedSnapshot!==undefined)checkSnapshot(BigInt(draft.id),await existing(BigInt(draft.id)));
       if (view.daily.some(d=>d.conflict)) throw Error();
       const contact={code:"",name:"",phone:"",fax:"",address:"",city:"",province:"",country:"",postcode:""};
       const pay={contact,paytype:0n,paynumber:"",amount:0};

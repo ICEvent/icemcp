@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareTourCreate,prepareTourRoutes} from '../dist/tourDraftAdapter.js';
+import {prepareTourCreate,prepareTourRoutes,prepareTourEdit} from '../dist/tourDraftAdapter.js';
 const fixture=()=>({version:1,status:'unsaved',source:{name:'synthetic.xlsx',kind:'excel'},tour:{code:'TEST',arrival:'2027-05-10',departure:'2027-05-11',timezone:'America/Vancouver',adult:2,child:0,infant:0},days:['2027-05-10','2027-05-11'].map((date,i)=>({day:i+1,date,from:'A',via:null,to:'B',hotel:'H',restaurant:'R',vehicle:'V',guide:'G',driver:'D',bookingNotes:'Pending',sourceReference:'row '+(i+1)})),issues:[]});
 const sec=s=>String(Date.parse(s)/1000);
 const options={calendar:'1',arrive:sec('2027-05-11T03:00:00Z'),departure:sec('2027-05-12T02:00:00Z')};
@@ -40,4 +40,32 @@ test('reject invalid drafts and injected options',()=>{
  assert.throws(()=>prepareTourCreate(d,options));
  assert.throws(()=>prepareTourCreate(fixture(),{...options,approved:true}));
  assert.throws(()=>prepareTourRoutes(fixture(),{calendar:'0',id:'7'}));
+});
+
+const editOptions=()=>({...options,id:'7',current:{calendar:'1',id:'7',code:'TEST',arrive:options.arrive,departure:options.departure,tz:'America/Vancouver',days:'2',adult:'1',child:'0',infant:'0'},fields:['adult']});
+test('edit includes only selected changed fields and retains snapshot',()=>{
+ const o=editOptions(),r=prepareTourEdit(fixture(),o);
+ assert.deepEqual(r.args.draft,{operation:'edit',id:'7',values:{adult:'2'}});
+ assert.equal(r.requiresFreshRead,true);
+ assert.deepEqual(r.reviewedSnapshot,o.current);
+ o.current.adult='9';
+ assert.equal(r.reviewedSnapshot.adult,'1');
+});
+test('edit rejects mismatched target calendar or id',()=>{
+ for(const patch of [{calendar:'2'},{id:'8'}]){
+  const o=editOptions();Object.assign(o.current,patch);
+  assert.throws(()=>prepareTourEdit(fixture(),o));
+ }
+});
+test('edit rejects no-op selection and timezone changes',()=>{
+ const o=editOptions();
+ assert.throws(()=>prepareTourEdit(fixture(),{...o,fields:['code']}));
+ o.current.tz='UTC';
+ assert.throws(()=>prepareTourEdit(fixture(),o));
+});
+test('edit requires coherent date and day changes',()=>{
+ const o=editOptions();o.current.departure=sec('2027-05-13T02:00:00Z');o.current.days='3';
+ assert.throws(()=>prepareTourEdit(fixture(),o));
+ o.fields=['departure','days'];
+ assert.deepEqual(prepareTourEdit(fixture(),o).args.draft.values,{departure:options.departure,days:'2'});
 });

@@ -11,7 +11,7 @@ export function iceauthReader({issuer,key,token,resources,fetcher=fetch}:{issuer
    const response=await fetcher(issuer+"/internal/read",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:name.slice("icevent_private_".length),input})});
    if(!response.ok)throw Error();
    const data=await response.json();
-   if(!data||typeof data!=="object"||!Object.hasOwn(data,"result"))throw Error();
+   if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error();
    return data.result as Awaited<ReturnType<ReturnType<typeof import("./readDispatcher.js").readDispatcher>>>;
   }catch{throw Error("Unavailable")}
  },{remoteReadOnly:true as const});

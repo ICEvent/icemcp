@@ -311,3 +311,27 @@ The server executes with the bound user's delegated identity. Existing Core
 ACLs apply. Review checks and Core updates are separate calls. Concurrent
 changes remain possible. Core batch acceptance does not verify each day.
 If a result is uncertain, inspect the calendar before resubmitting.
+
+
+## Agent Skills (ICEAuth read-only deployment)
+
+The current ICEAuth-backed private MCP endpoint is
+https://icemcp-private.vercel.app/mcp/private. It uses user-approved calendar
+grants and exposes seven read-only tools, including calendar discovery.
+The legacy static and II binding modes described above are separate configurations;
+their preview and proposal tools are not available on this deployment.
+
+Portable instructions:
+- [ICEvent general skill](skills/icevent/SKILL.md)
+- [Cantop travel operations skill](skills/cantop-tour/SKILL.md)
+
+For clients supporting Agent Skills, copy the corresponding skill directories
+into the client's documented skill location. Install both for travel operations.
+For other clients, use the Markdown instructions as agent context alongside
+the authenticated MCP connection. A skill is not a connector, credential,
+or permission grant. The client must independently support the OAuth flow.
+Do not copy private keys or tokens into skill files.
+
+Run `npm test` to check skill metadata and documented tool contracts against
+the compiled private tool definitions. These checks do not establish that a
+particular AI client follows the instructions or supports skill installation.

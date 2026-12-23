@@ -7,12 +7,15 @@ export function iceauthReader({issuer,key,token,resources,fetcher=fetch}:{issuer
   if(!schema||!args||typeof args!=="object"||Array.isArray(args)||schema.required.some(k=>!Object.hasOwn(args,k))||Object.entries(args).some(([k,v])=>!Object.hasOwn(schema.properties,k)||typeof v!=="string"||!/^(0|[1-9][0-9]{0,19})$/.test(v)))throw Error("Unavailable");
   const {calendar,...input}=args;
   if(!resources.includes("calendar:"+calendar))throw Error("Unavailable");
+  let stage="fetch";
+  const started=Date.now();
   try{
    const response=await fetcher(issuer+"/internal/read",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:name.slice("icevent_private_".length),input})});
-   if(!response.ok)throw Error();
+   if(!response.ok){stage="http_"+response.status;throw Error();}
+   stage="response";
    const data=await response.json();
    if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error();
    return data.result as Awaited<ReturnType<ReturnType<typeof import("./readDispatcher.js").readDispatcher>>>;
-  }catch{throw Error("Unavailable")}
+  }catch{if(process.env.ICEAUTH_READ_DIAGNOSTICS==="true")console.warn(JSON.stringify({component:"iceauth-reader",stage,elapsedMs:Date.now()-started}));throw Error("Unavailable")}
  },{remoteReadOnly:true as const});
 }

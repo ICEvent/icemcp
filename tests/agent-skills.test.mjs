@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {privateTools} from '../dist/readDispatcher.js';
+import {validateDraftTool} from '../dist/tourDraftTool.js';
 import {calendarDiscoveryTool} from '../dist/iceauthReader.js';
 const read=name=>readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.url),'utf8');
 const general=read('icevent'),tour=read('cantop-tour');
@@ -30,7 +31,7 @@ test('documented data tool arguments match live schemas',()=>{
  assert.deepEqual(Object.keys(calendarDiscoveryTool.inputSchema.properties),['cursor']);
 });
 test('tour skill references only supported private tools',()=>{
- for(const name of tour.match(/icevent_private_[a-z0-9_]+/g)??[])assert.ok(tools.some(t=>t.name===name),name);
+ for(const name of tour.match(/icevent_private_[a-z0-9_]+/g)??[])assert.ok([...tools,validateDraftTool].some(t=>t.name===name),name);
  assert.match(tour,/UNSAVED DRAFT/);
  assert.match(general,/read-only/);
 });

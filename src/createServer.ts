@@ -1,3 +1,4 @@
+import { validateDraftTool, validateDraftRequest } from "./tourDraftTool.js";
 import { calendarDiscoveryTool } from "./iceauthReader.js";
 import { proposalTool } from "./tourWorkflow.js";
 import { previewTool, privateTools, type privateReader } from "./private.js";
@@ -48,7 +49,7 @@ const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_e
 export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof privateReader>): Server {
   publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
   const remoteReadOnly = !!reader && "remoteReadOnly" in reader && reader.remoteReadOnly === true;
-  const remoteTools = new Set([...privateTools.map(t=>t.name),calendarDiscoveryTool.name]);
+  const remoteTools = new Set([...privateTools.map(t=>t.name),calendarDiscoveryTool.name,validateDraftTool.name]);
   const server = new Server(
     {
       name: "icemcp",
@@ -66,7 +67,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
       ...(remoteReadOnly && !publicOnly ? [calendarDiscoveryTool] : []),
-      ...(reader && !publicOnly ? [...privateTools, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
+      ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
         description: "Search publicly readable ICEvent events by UTC date range and optional keyword. Read-only. Includes kind and optional activity price and attendeeLimit. Limits are total capacity. Use icevent_get_registration_status for activity availability.",
@@ -293,6 +294,13 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;
+    if (reader && !publicOnly && name === validateDraftTool.name) {
+      try {
+        return { content: [{ type: "text", text: toText(validateDraftRequest(a)) }] };
+      } catch {
+        return { content: [{ type: "text", text: "Invalid draft request." }], isError: true };
+      }
+    }
     if (reader && !publicOnly && name.startsWith("icevent_private_")) {
       try {
         return { content: [{ type: "text", text: toText(name === proposalTool.name && "propose" in reader && typeof reader.propose === "function" ? await reader.propose(a) : await reader(name, a)) }] };

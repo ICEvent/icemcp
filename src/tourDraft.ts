@@ -2,7 +2,7 @@ import {z} from "zod";
 const text=z.string().max(4000).nullable();
 const date=z.iso.date().nullable();
 const count=z.number().int().min(0).max(100000).nullable();
-const draft=z.strictObject({
+export const tourDraftSchema=z.strictObject({
  version:z.literal(1),status:z.literal("unsaved"),
  source:z.strictObject({name:z.string().min(1).max(512),kind:z.enum(["excel","word","pdf","message","other"])}),
  tour:z.strictObject({code:text,arrival:date,departure:date,timezone:text,adult:count,child:count,infant:count}),
@@ -10,7 +10,7 @@ const draft=z.strictObject({
  issues:z.array(z.strictObject({field:z.string().min(1).max(512),message:z.string().min(1).max(4000),sourceReference:text})).max(1000)
 });
 export function validateTourDraft(input:unknown){
- const parsed=draft.safeParse(input);
+ const parsed=tourDraftSchema.safeParse(input);
  if(!parsed.success)return {valid:false,readyForReview:false,errors:parsed.error.issues.map(i=>({field:i.path.join("."),message:i.message})),warnings:[]};
  const {tour,days,issues}=parsed.data;
  const errors:{field:string;message:string}[]=[];

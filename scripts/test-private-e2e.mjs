@@ -47,9 +47,9 @@ try{
  await client.connect(new StreamableHTTPClientTransport(new URL(resource),{requestInit:{headers:{Authorization:'Bearer '+access_token}}}));
  console.log('PASS MCP initialize');
  stage='Tool discovery';
- const expected=['calendars','calendar_events','tour_v1','tours_v2','tour_v2','activities','appointments'].map(n=>'icevent_private_'+n).sort();
+ const expected=['calendars','calendar_events','tour_v1','tours_v2','tour_v2','activities','appointments','validate_tour_draft'].map(n=>'icevent_private_'+n).sort();
  assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),expected);
- console.log('PASS exactly seven tools');
+ console.log('PASS seven read tools and draft validation');
  const read=async(name,args)=>{
   stage=name;
   const r=await client.callTool({name:'icevent_private_'+name,arguments:name==='calendars'?args:{calendar,...args}});

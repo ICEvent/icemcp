@@ -1,3 +1,4 @@
+import { iceauthReader } from "../src/iceauthReader.js";
 import { signedWorkflow } from "../src/tourWorkflow.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createLocalJWKSet, jwtVerify } from "jose";
@@ -14,13 +15,16 @@ function config() {
   const { ICEVENT_MCP_ORIGIN: origin, ICEVENT_OAUTH_ISSUER: issuer,
     ICEVENT_OAUTH_JWKS: keys, ICEVENT_OAUTH_BINDINGS: bindings } = process.env;
   const dynamic = process.env.ICEVENT_BINDING_MODE === "ii";
-  if (!origin || !issuer || !keys || (!dynamic && !bindings) || process.env.MCP_PUBLIC_ONLY === "true" ||
+  const remote = process.env.ICEVENT_BINDING_MODE === "iceauth";
+  const serviceKey = process.env.ICEAUTH_READ_SERVICE_KEY;
+  if (remote && (!serviceKey || !/^[A-Za-z0-9_-]{43}$/.test(serviceKey) || Buffer.from(serviceKey,"base64url").toString("base64url")!==serviceKey)) return;
+  if (!origin || !issuer || !keys || (!dynamic && !remote && !bindings) || process.env.MCP_PUBLIC_ONLY === "true" ||
       process.env.VERCEL_PROJECT_NAME === "icemcp-public") return;
   const url = new URL(issuer);
   if (new URL(origin).origin !== origin || !origin.startsWith("https://") ||
       url.protocol !== "https:" || url.search || url.hash || url.username || url.password) return;
   return { origin, issuer, resource: origin + "/mcp/private",
-    verify: createLocalJWKSet(JSON.parse(keys)), dynamic, bindings: dynamic ? [] : JSON.parse(bindings!) };
+    verify: createLocalJWKSet(JSON.parse(keys)), dynamic, remote, serviceKey, bindings: dynamic || remote ? [] : JSON.parse(bindings!) };
 }
 
 type Binding = { sub: string; calendars: string[]; identity: string };
@@ -68,7 +72,11 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         typeof payload.sub !== "string" || !payload.sub || payload.cnf !== undefined) return deny(403);
     let reader;
     try {
-      if (cfg.dynamic) {
+      if (cfg.remote) {
+        const resources = payload.resources;
+        if (manage || payload.scope !== scope || typeof payload.grant_id !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.grant_id) || !Array.isArray(resources) || !resources.length || resources.length>100 || !resources.every(r=>typeof r==="string" && /^calendar:[1-9][0-9]{0,19}$/.test(r))) return stop(403);
+        reader = iceauthReader({issuer:cfg.issuer,key:cfg.serviceKey!,token,resources});
+      } else if (cfg.dynamic) {
         const subject = payload.sub;
         const resources = payload.resources;
         if (!Array.isArray(resources) || !resources.length ||

@@ -1,3 +1,4 @@
+import {componentTools} from "./componentTools.js";
 import {eventArguments,eventDetailTool,eventWriteTools,isEventWriteTool} from './eventTools.js';
 import { compareDraftTool, compareTourDraft } from "./tourDraftCompare.js";
 import { recordAuditTool, auditRecords } from "./recordAudit.js";
@@ -56,7 +57,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   const eventWriteCalendar=remoteReadOnly&&reader&&"remoteEventWriteCalendar" in reader&&typeof reader.remoteEventWriteCalendar==="string"?reader.remoteEventWriteCalendar:undefined;
   const eventWriteChallenge=remoteReadOnly&&reader&&"remoteEventWriteChallenge" in reader&&typeof reader.remoteEventWriteChallenge==="string"?reader.remoteEventWriteChallenge:undefined;
   const discoverEventWrite=remoteEventWrite||!!(eventWriteCalendar&&eventWriteChallenge);
-  const remoteTools = new Set([...privateTools.map(t=>t.name),calendarDiscoveryTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
+  const remoteTools = new Set([...componentTools.map(t=>t.name),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
   const server = new Server(
     {
       name: "icemcp",
@@ -73,7 +74,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [calendarDiscoveryTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
+      ...(remoteReadOnly && !publicOnly ? [...componentTools,calendarDiscoveryTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -297,7 +298,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    if ((publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name)) || (!remoteReadOnly && name===calendarDiscoveryTool.name)) {
+    if ((!remoteReadOnly && componentTools.some(t=>t.name===name)) || (publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name)) || (!remoteReadOnly && name===calendarDiscoveryTool.name)) {
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;

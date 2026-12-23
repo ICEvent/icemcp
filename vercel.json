@@ -22,5 +22,10 @@
       "destination": "/api/mcp"
     }
   ],
-  "buildCommand": "npm run build && node scripts/build-static.mjs"
+  "buildCommand": "npm run build && node scripts/build-static.mjs",
+  "functions": {
+    "api/private-mcp.ts": {
+      "maxDuration": 60
+    }
+  }
 }

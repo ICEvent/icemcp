@@ -115,7 +115,7 @@ export function workflow(calendar:string,agent:Agent,core:Core) {
         if (row.id!==id || row.day<1n || row.day>tour.days || days.has(row.day)) throw Error();
         days.add(row.day);
       }
-      before={id,code:tour.code};
+      before={id,tour,days:[...days].map(String).sort()};
     }
     const data={id:p.id,calendar:cid,expires:p.expires,before,action:a};
     return {...data,digest:createHash("sha256").update(json(data)).digest("hex")};
@@ -136,6 +136,15 @@ export function workflow(calendar:string,agent:Agent,core:Core) {
     const claim=await step("confirmAndClaim");
     if (!("ok" in claim) || !("claimed" in claim.ok.status) || claim.ok.id!==p.id ||
         claim.ok.calendar!==cid || json(claim.ok.action)!==json(p.action)) throw Error();
+    // Re-read after claiming, before any business mutation.
+    try {
+      const latest=await review({...claim.ok,status:{pending:null}});
+      if(latest.digest!==shown.digest)throw Error("Review changed after claim");
+    } catch {
+      let reported=false;
+      try { reported="ok" in await step("reportFailure"); } catch {}
+      return json({status:"stale_review",reported});
+    }
     const a=claim.ok.action;
     let result;
     try {

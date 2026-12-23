@@ -1,3 +1,4 @@
+import { calendarDiscoveryTool } from "./iceauthReader.js";
 import { proposalTool } from "./tourWorkflow.js";
 import { previewTool, privateTools, type privateReader } from "./private.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -47,7 +48,7 @@ const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_e
 export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof privateReader>): Server {
   publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
   const remoteReadOnly = !!reader && "remoteReadOnly" in reader && reader.remoteReadOnly === true;
-  const remoteTools = new Set(privateTools.map(t=>t.name));
+  const remoteTools = new Set([...privateTools.map(t=>t.name),calendarDiscoveryTool.name]);
   const server = new Server(
     {
       name: "icemcp",
@@ -64,6 +65,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
+      ...(remoteReadOnly && !publicOnly ? [calendarDiscoveryTool] : []),
       ...(reader && !publicOnly ? [...privateTools, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -287,7 +289,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    if ((publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name))) {
+    if ((publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name)) || (!remoteReadOnly && name===calendarDiscoveryTool.name)) {
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;

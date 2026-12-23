@@ -29,7 +29,7 @@ export async function handleMcp(
   publicOnly = false,
   reader?: Parameters<typeof createMcpServer>[1]
 ): Promise<void> {
-  if (process.env.ICEVENT_BINDING_MODE === "iceauth" && reader?.remoteReadOnly !== true) {
+  if (process.env.ICEVENT_BINDING_MODE === "iceauth" && (!reader || !("remoteReadOnly" in reader) || reader.remoteReadOnly !== true)) {
     res.writeHead(404, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify({ error: "not_found" }));
     return;

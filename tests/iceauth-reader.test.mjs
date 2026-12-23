@@ -32,7 +32,7 @@ test('remote MCP exposes seven data tools, draft validation, comparison and reco
  try{
   await server.connect(a);await client.connect(b);
   const {tools}=await client.listTools();
-  assert.deepEqual(tools.map(t=>t.name).sort(),[...privateTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records','icevent_private_compare_tour_draft','icevent_private_get_event'].sort());
+  assert.deepEqual(tools.map(t=>t.name).sort(),[...privateTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records','icevent_private_compare_tour_draft','icevent_private_get_event',...['get_calendar','calendar_members','calendar_role','calendar_todos','get_todo','sub_events','calendar_contacts','get_contact','calendar_notes','get_note'].map(n=>'icevent_private_'+n)].sort());
   for(const name of ['icevent_private_preview_tour_v1','icevent_private_propose_tour_v1','oneblock_get_profile','icevent_list_public_events'])assert.equal((await client.callTool({name,arguments:{}})).isError,true);
   assert.notEqual((await client.callTool({name:'icevent_private_activities',arguments:{calendar:'682'}})).isError,true);
  }finally{await client.close();await server.close()}
@@ -61,4 +61,15 @@ test('discovery hidden outside remote mode',async()=>{
    assert.equal((await client.callTool({name:'icevent_private_calendars',arguments:{}})).isError,true);
   }finally{await client.close();await server.close()}
  }
+});
+
+test('component reads validate scope and forward typed todo filters',async()=>{
+ const reader=setup(async(url,opts)=>{
+  assert.equal(url,issuer+'/internal/read');
+  assert.deepEqual(JSON.parse(opts.body),{calendar:'682',operation:'calendar_todos',input:{status:'new',type:'task',page:'0'}});
+  return Response.json({result:[]});
+ });
+ assert.deepEqual(await reader('icevent_private_calendar_todos',{calendar:'682',status:'new',type:'task',page:'0'}),[]);
+ const denied=setup(()=>assert.fail('unexpected network'));
+ for(const args of [{calendar:'999',status:'new'},{calendar:'682',status:'bad'},{calendar:'682',status:'new',type:'bad'},{calendar:'682',status:'new',identity:'x'},{calendar:'682'}])await assert.rejects(denied('icevent_private_calendar_todos',args));
 });

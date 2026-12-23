@@ -11,4 +11,8 @@ for(const name of ['icevent','cantop-tour']){
  await mkdir(join(dest,name));
  await copyFile(source,join(dest,name,'SKILL.md'));
 }
+await mkdir(join(dest,'cantop-tour','references'));
+const schema=join(root,'cantop-tour','references','tour-draft.schema.json');
+if(!(await lstat(schema)).isFile())throw Error('Invalid schema source');
+await copyFile(schema,join(dest,'cantop-tour','references','tour-draft.schema.json'));
 console.log('Exported icevent and cantop-tour to '+dest);

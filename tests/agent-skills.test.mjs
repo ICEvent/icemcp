@@ -1,0 +1,36 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {privateTools} from '../dist/readDispatcher.js';
+import {calendarDiscoveryTool} from '../dist/iceauthReader.js';
+const read=name=>readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.url),'utf8');
+const general=read('icevent'),tour=read('cantop-tour');
+const tools=[calendarDiscoveryTool,...privateTools];
+test('skills have matching portable metadata',()=>{
+ for(const name of ['icevent','cantop-tour']){
+  const source=read(name);
+  assert.match(source,new RegExp('^---\\nname: '+name+'\\ndescription: [^\\n]+\\n---\\n'));
+ }
+});
+test('general skill references exactly the seven private read tools',()=>{
+ const names=[...new Set(general.match(/icevent_private_[a-z0-9_]+/g))].sort();
+ assert.deepEqual(names,tools.map(t=>t.name).sort());
+ assert.equal(tools.length,7);
+});
+test('documented data tool arguments match live schemas',()=>{
+ for(const tool of privateTools){
+  const row=general.split('\n').find(line=>line.startsWith('| '+tool.name+' |'));
+  assert.ok(row,tool.name);
+  assert.ok(tool.inputSchema.required.includes('calendar'));
+  const args=[...row.matchAll(/\\b(start|end|page|id|cursor|limit)\\b/g)].map(m=>m[0]);
+  assert.deepEqual([...new Set(args)].sort(),Object.keys(tool.inputSchema.properties).filter(k=>k!=='calendar').sort());
+  assert.equal(tool.inputSchema.additionalProperties,false);
+ }
+ assert.deepEqual(calendarDiscoveryTool.inputSchema.required,[]);
+ assert.deepEqual(Object.keys(calendarDiscoveryTool.inputSchema.properties),['cursor']);
+});
+test('tour skill references only supported private tools',()=>{
+ for(const name of tour.match(/icevent_private_[a-z0-9_]+/g)??[])assert.ok(tools.some(t=>t.name===name),name);
+ assert.match(tour,/UNSAVED DRAFT/);
+ assert.match(general,/read-only/);
+});

@@ -20,21 +20,25 @@ test("encrypted account bindings, membership, expiry, replay and revocation",asy
   const owner=Ed25519KeyIdentity.generate();
   const make=(sub,verify=async(identity,c)=>identity.getPrincipal().toText()===owner.getPrincipal().toText() && c==="682")=>
     binding("issuer","aud",sub,command,verify);
-  const a=make("a"),b=make("b");
+  const subject=owner.getPrincipal().toText();
+  const a=make(subject),b=make(Ed25519KeyIdentity.generate().getPrincipal().toText());
+  const allowed=c=>c==="682";
   async function sign(key,ttl=60000){
     return JSON.stringify(await DelegationChain.create(owner,Ed25519PublicKey.fromDer(new Uint8Array(key)),
       new Date(Date.now()+ttl)));
   }
   await assert.rejects(a.begin("0"));
-  await assert.rejects(a.finish(await sign((await a.begin("683")).publicKey)));
+  await assert.rejects(a.finish(await sign((await a.begin("683")).publicKey),allowed));
   const {publicKey}=await a.begin("682");
-  await assert.rejects(a.finish(await sign(publicKey,-10000)));
-  await assert.rejects(a.finish(await sign(publicKey,1800000)));
+  await assert.rejects(a.finish(await sign(publicKey,-10000),allowed));
+  await assert.rejects(a.finish(await sign(publicKey,1800000),allowed));
   const proof=await sign(publicKey);
   await b.begin("682");
-  await assert.rejects(b.finish(proof));
-  assert.equal((await a.finish(proof)).calendar,"682");
-  await assert.rejects(a.finish(proof));
+  await assert.rejects(b.finish(proof,allowed));
+  await assert.rejects(b.finish(await sign((await b.begin("682")).publicKey),allowed));
+  await assert.rejects(a.finish(proof,()=>false));
+  assert.equal((await a.finish(proof,allowed)).calendar,"682");
+  await assert.rejects(a.finish(proof,allowed));
   assert.equal((await a.read()).identity.getPrincipal().toText(),owner.getPrincipal().toText());
   assert.equal(await b.read(),undefined);
   assert.ok([...db.values()].every(v=>v.split(".").length===5));
@@ -44,7 +48,7 @@ test("encrypted account bindings, membership, expiry, replay and revocation",asy
   await assert.rejects(b.read());
   await a.revoke();
   assert.equal(await a.read(),undefined);
-  const race=make("a",async()=>{await a.revoke();return true;});
-  await assert.rejects(race.finish(await sign((await race.begin("682")).publicKey)));
+  const race=make(subject,async()=>{await a.revoke();return true;});
+  await assert.rejects(race.finish(await sign((await race.begin("682")).publicKey),allowed));
   assert.equal(await a.read(),undefined);
 });

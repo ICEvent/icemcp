@@ -46,6 +46,8 @@ const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_e
 
 export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof privateReader>): Server {
   publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
+  const remoteReadOnly = !!reader && "remoteReadOnly" in reader && reader.remoteReadOnly === true;
+  const remoteTools = new Set(privateTools.map(t=>t.name));
   const server = new Server(
     {
       name: "icemcp",
@@ -278,14 +280,14 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
           "Return current exchange rates used by the Defunds donation system.",
         inputSchema: { type: "object", properties: {} },
       },
-    ].filter(tool => !publicOnly || publicTools.has(tool.name)),
+    ].filter(tool => (!publicOnly || publicTools.has(tool.name)) && (!remoteReadOnly || remoteTools.has(tool.name))),
   }));
 
   // ─── Tool call handler ─────────────────────────────────────────────────────
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    if (publicOnly && !publicTools.has(name)) {
+    if ((publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name))) {
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;

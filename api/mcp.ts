@@ -18,6 +18,7 @@ async function createStatelessHandler(publicOnly: boolean, reader?: Parameters<t
   const server = createMcpServer(publicOnly, reader);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
+    enableJsonResponse: !!reader && "remoteReadOnly" in reader && reader.remoteReadOnly === true,
   });
   await server.connect(transport);
   return { server, transport };
@@ -29,6 +30,16 @@ export async function handleMcp(
   publicOnly = false,
   reader?: Parameters<typeof createMcpServer>[1]
 ): Promise<void> {
+  if (process.env.ICEVENT_BINDING_MODE === "iceauth" && (!reader || !("remoteReadOnly" in reader) || reader.remoteReadOnly !== true)) {
+    res.writeHead(404, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ error: "not_found" }));
+    return;
+  }
+  if (req.method === "GET" && reader && "remoteReadOnly" in reader && reader.remoteReadOnly === true) {
+    res.writeHead(405, { Allow: "POST", "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
   if (req.method === "POST") {
     const { server, transport } = await createStatelessHandler(publicOnly, reader);
     // Vercel pre-parses JSON bodies; pass the parsed body directly so the

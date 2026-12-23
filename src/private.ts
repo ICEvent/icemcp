@@ -5,8 +5,10 @@ import { Ed25519KeyIdentity } from "@icp-sdk/core/identity";
 import { readFileSync } from "node:fs";
 import { ICEVENT_CANISTER_ID } from "./canisters/icevent.js";
 
-import { coreIDL, solutionsIDL, readDispatcher, type Core, type Solutions } from "./readDispatcher.js";
-export { coreIDL, solutionsIDL, privateTools } from "./readDispatcher.js";
+import { createReadIdls, readDispatcher, type Core, type Solutions } from "./readDispatcher.js";
+import { IDL } from "@icp-sdk/core/candid";
+export const {coreIDL,solutionsIDL}=createReadIdls(IDL);
+export { privateTools } from "./readDispatcher.js";
 const pattern = "^(0|[1-9][0-9]{0,19})$";
 
 export function configurePrivate() {

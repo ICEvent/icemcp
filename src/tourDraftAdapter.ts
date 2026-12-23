@@ -33,3 +33,22 @@ export function prepareTourRoutes(raw:unknown,options:unknown){
  const args=input.parse({calendar:o.calendar,draft:{operation:"import",id:o.id,routes:d.days.map(r=>({day:r.day,from:r.from,via:r.via??undefined,to:r.to}))}});
  return {status:"unsaved" as const,args,warnings:validation.warnings,retainedDraft:structuredClone(raw),deferredFields:["hotel","restaurant","vehicle","guide","driver","bookingNotes","sourceReference","source","issues","tour","days.date"],requiresConfirmation:true};
 }
+
+export function prepareTourEdit(raw:unknown,options:unknown){
+ const o=optionsSchema.extend({
+  id:z.string().regex(/^[1-9][0-9]{0,19}$/),
+  current:z.strictObject({calendar:z.string(),id:z.string(),code:z.string(),arrive:z.string(),departure:z.string(),tz:z.string(),days:z.string(),adult:z.string(),child:z.string(),infant:z.string()}),
+  fields:z.array(z.enum(["code","arrive","departure","days","adult","child","infant"])).min(1)
+ }).parse(options);
+ if(o.current.calendar!==o.calendar||o.current.id!==o.id)throw Error("Target mismatch");
+ const prepared=prepareTourCreate(raw,{calendar:o.calendar,arrive:o.arrive,departure:o.departure});
+ if(prepared.args.draft.operation!=="create")throw Error("Invalid operation");
+ const values=prepared.args.draft.values;
+ if(values.tz!==o.current.tz)throw Error("Timezone change unsupported");
+ const changes=Object.fromEntries([...new Set(o.fields)].filter(k=>values[k]!==o.current[k]).map(k=>[k,values[k]]));
+ if(!Object.keys(changes).length)throw Error("No selected changes");
+ const combined={...o.current,...changes};
+ if(combined.arrive!==values.arrive||combined.departure!==values.departure||combined.days!==values.days)throw Error("Review date and day changes together");
+ const args=input.parse({calendar:o.calendar,draft:{operation:"edit",id:o.id,values:changes}});
+ return {...prepared,args,reviewedSnapshot:structuredClone(o.current),requiresFreshRead:true};
+}

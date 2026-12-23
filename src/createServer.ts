@@ -1,3 +1,4 @@
+import {eventDetailTool,eventWriteTools,isEventWriteTool} from './eventTools.js';
 import { compareDraftTool, compareTourDraft } from "./tourDraftCompare.js";
 import { recordAuditTool, auditRecords } from "./recordAudit.js";
 import { validateDraftTool, validateDraftRequest } from "./tourDraftTool.js";
@@ -51,7 +52,8 @@ const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_e
 export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof privateReader>): Server {
   publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
   const remoteReadOnly = !!reader && "remoteReadOnly" in reader && reader.remoteReadOnly === true;
-  const remoteTools = new Set([...privateTools.map(t=>t.name),calendarDiscoveryTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name]);
+  const remoteEventWrite=remoteReadOnly&&!!reader&&"remoteEventWrite" in reader&&reader.remoteEventWrite===true;
+  const remoteTools = new Set([...privateTools.map(t=>t.name),calendarDiscoveryTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(remoteEventWrite?eventWriteTools.map(t=>t.name):[])]);
   const server = new Server(
     {
       name: "icemcp",
@@ -68,7 +70,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [calendarDiscoveryTool,recordAuditTool,compareDraftTool] : []),
+      ...(remoteReadOnly && !publicOnly ? [calendarDiscoveryTool,recordAuditTool,compareDraftTool,eventDetailTool,...(remoteEventWrite?eventWriteTools:[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -296,6 +298,11 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;
+    if (name === eventDetailTool.name || isEventWriteTool(name)) {
+      if (!reader || !remoteReadOnly || publicOnly || (isEventWriteTool(name)&&!remoteEventWrite)) return {content:[{type:"text",text:"Tool not available"}],isError:true};
+      try { return {content:[{type:"text",text:toText(await reader(name,a))}]}; }
+      catch { return {content:[{type:"text",text:isEventWriteTool(name)?"Event write unavailable or outcome uncertain. Read the current calendar or event before considering another request; never retry automatically.":"Event unavailable. Check arguments, access and service availability."}],isError:true}; }
+    }
     if (name === compareDraftTool.name) {
       if (!reader || !remoteReadOnly || publicOnly) return {content:[{type:"text",text:"Tool not available"}],isError:true};
       try { return {content:[{type:"text",text:toText(await compareTourDraft(a,reader))}]}; }

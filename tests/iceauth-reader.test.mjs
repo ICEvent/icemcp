@@ -32,7 +32,7 @@ test('remote MCP exposes seven data tools, draft validation, comparison and reco
  try{
   await server.connect(a);await client.connect(b);
   const {tools}=await client.listTools();
-  assert.deepEqual(tools.map(t=>t.name).sort(),[...privateTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records','icevent_private_compare_tour_draft'].sort());
+  assert.deepEqual(tools.map(t=>t.name).sort(),[...privateTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records','icevent_private_compare_tour_draft','icevent_private_get_event'].sort());
   for(const name of ['icevent_private_preview_tour_v1','icevent_private_propose_tour_v1','oneblock_get_profile','icevent_list_public_events'])assert.equal((await client.callTool({name,arguments:{}})).isError,true);
   assert.notEqual((await client.callTool({name:'icevent_private_activities',arguments:{calendar:'682'}})).isError,true);
  }finally{await client.close();await server.close()}

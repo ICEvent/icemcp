@@ -31,13 +31,13 @@ export async function checkAgentTools(client,{calendar,tourId,draft=syntheticDra
   assert.equal(r.content.length,1);assert.equal(r.content[0].type,'text');
   return JSON.parse(r.content[0].text);
  };
- const expected=['calendars','calendar_events','tour_v1','tours_v2','tour_v2','activities','appointments','validate_tour_draft','audit_records','compare_tour_draft'].map(n=>prefix+n).sort();
+ const expected=['calendars','calendar_events','tour_v1','tours_v2','tour_v2','activities','appointments','validate_tour_draft','audit_records','compare_tour_draft','get_event'].map(n=>prefix+n).sort();
  const tools=(await client.listTools()).tools;
  assert.deepEqual(tools.map(t=>t.name).sort(),expected);
  for(const name of ['validate_tour_draft','audit_records','compare_tour_draft']){
   const t=tools.find(t=>t.name===prefix+name);assert.equal(t.annotations?.readOnlyHint,true);
  }
- log('PASS 10 private read-only tools discovered');
+ log('PASS 11 private read-only tools discovered');
  const validation=await read('validate_tour_draft',{draft});
  assert.equal(validation.status,'unsaved_validation');
  assert.equal(validation.valid,true);

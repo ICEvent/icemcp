@@ -2,22 +2,23 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {privateTools} from '../dist/readDispatcher.js';
+import {eventDetailTool,eventWriteTools} from '../dist/eventTools.js';
 import {compareDraftTool} from '../dist/tourDraftCompare.js';
 import {validateDraftTool} from '../dist/tourDraftTool.js';
 import {calendarDiscoveryTool} from '../dist/iceauthReader.js';
 const read=name=>readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.url),'utf8');
 const general=read('icevent'),tour=read('cantop-tour');
-const tools=[calendarDiscoveryTool,...privateTools];
+const tools=[calendarDiscoveryTool,...privateTools,eventDetailTool];
 test('skills have matching portable metadata',()=>{
- for(const name of ['icevent','cantop-tour','icevent-audit']){
+ for(const name of ['icevent','cantop-tour','icevent-audit','icevent-events']){
   const source=read(name);
   assert.match(source,new RegExp('^---\\nname: '+name+'\\ndescription: [^\\n]+\\n---\\n'));
  }
 });
-test('general skill references exactly the seven private read tools',()=>{
+test('general skill references exactly the eight private data read tools',()=>{
  const names=[...new Set(general.match(/icevent_private_[a-z0-9_]+/g))].sort();
  assert.deepEqual(names,tools.map(t=>t.name).sort());
- assert.equal(tools.length,7);
+ assert.equal(tools.length,8);
 });
 test('documented data tool arguments match live schemas',()=>{
  for(const tool of privateTools){
@@ -38,3 +39,5 @@ test('tour skill references only supported private tools',()=>{
 });
 
 test('audit skill documents the fixed audit tool and prohibits writes',()=>{const skill=read('icevent-audit');assert.match(skill,/icevent_private_audit_records/);assert.match(skill,/Never create, update, delete, approve, propose/);assert.match(skill,/not assessed/);assert.match(skill,/nextRequest/);});
+
+test('event skill documents all scoped tools, no automatic retry and explicit delete confirmation',()=>{const skill=read('icevent-events');for(const tool of [eventDetailTool,...eventWriteTools])assert.ok(skill.includes(tool.name));assert.match(skill,/Require explicit user confirmation/);assert.match(skill,/Never automatically retry/);});

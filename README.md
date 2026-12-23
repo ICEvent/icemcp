@@ -317,7 +317,7 @@ If a result is uncertain, inspect the calendar before resubmitting.
 
 The current ICEAuth-backed private MCP endpoint is
 https://icemcp-private.vercel.app/mcp/private. It uses user-approved calendar
-grants and exposes seven original read-only tools, local Tour Draft Validation,
+grants and exposes seven original read-only tools, ordinary Event details, local Tour Draft Validation,
 read-only Records Audit, and read-only Tour Draft Comparison. No additional OAuth scope is required.
 The legacy static and II binding modes described above are separate configurations;
 their preview and proposal tools are not available on this deployment.
@@ -326,6 +326,7 @@ Portable instructions:
 - [ICEvent general skill](skills/icevent/SKILL.md)
 - [Cantop travel operations skill](skills/cantop-tour/SKILL.md)
 - [ICEvent internal audit skill](skills/icevent-audit/SKILL.md)
+- [Ordinary Event CRUD skill](skills/icevent-events/SKILL.md)
 
 For clients supporting Agent Skills, copy the corresponding skill directories
 into the client's documented skill location. Install the general and audit skills for internal audit, or the general and
@@ -390,7 +391,7 @@ Tour V1 itinerary event ID:
 node scripts/test-private-e2e.mjs CALENDAR_ID --tour-id=EVENT_ID
 ```
 
-This performs the existing OAuth + scoped reads, discovers all ten tools,
+This performs the existing OAuth + scoped reads, discovers all eleven read-only tools,
 checks valid and invalid drafts, audits the authorized calendar, and
 verifies that a wrong calendar is rejected. With an explicit Tour V1 ID
 it also checks the read-only comparison using a synthetic source. Without
@@ -406,3 +407,41 @@ extraction, connector schema refresh, or agent interpretation. Validate
 those separately in ChatGPT by uploading an actual source and confirming
 its structured draft, candidate identity and comparison. No actual tour
 file is needed for the synthetic smoke test.
+
+## Ordinary Event CRUD (Phase 8)
+
+The private ICEAuth MCP integration adds four tools:
+
+| Tool | Required arguments beyond calendar |
+| --- | --- |
+| icevent_private_get_event | id |
+| icevent_private_create_event | requestId, values (title, start, end, tz) |
+| icevent_private_update_event | id, expectedRevision, requestId, values (changed fields) |
+| icevent_private_delete_event | id, expectedRevision, requestId, confirmDelete=true |
+
+Use calendar_events for listing, then get_event for current detail. IDs and
+Unix-second timestamps are decimal strings; the timezone is explicit.
+Create private standalone non-recurring common Events only. Patch preserves
+unspecified values, including existing tags, attachments and cost. Public,
+recurring, child and solution-specific events are not writable in this MVP.
+No publication, invitations, recurrence, event status transitions or bulk writes.
+
+Read needs the existing icevent.read grant. Write tools are not registered
+unless ICEVENT_EVENT_WRITE_ENABLED=true on the private MCP deployment and
+the verified access token has exactly icevent.read plus icevent.event.write.
+Deploy compatible ICEAuth first with writes disabled, then this MCP, and
+verify read-only access. To enable after review, set ICEAUTH_EVENT_WRITE_ENABLED
+on ICEAuth, register the new scope for the intended client in ICEAUTH_CLIENTS,
+and set ICEVENT_EVENT_WRITE_ENABLED on private MCP. Obtain fresh user consent
+for both scopes and selected editable calendars. Do not change public MCP.
+Existing read-only grants never authorize mutation.
+
+The separate ICEAuth /internal/event-write route checks signed scoped grants,
+live calendar membership (editor/admin for writes), and Core's own ACL.
+Unique UUID v4 request IDs are atomically claimed for 15 minutes per
+subject/calendar; this is a bounded replay guard, not durable end-to-end
+idempotency. Don't retry automatically. Update/delete compare a fresh revision
+before Core mutation; Core has no atomic compare-and-swap in this interface,
+so concurrent changes between read and write remain possible. Deletion checks visible sub-events, not all possible related records. Require explicit
+user confirmation before deletion. Check the verification result before calling
+a mutation successful. No secret or real event is included in tests.

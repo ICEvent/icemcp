@@ -379,3 +379,30 @@ local calendar dates; exact times and operational/booking fields remain
 unassessed. Invalid, inaccessible or malformed records must not be
 reported as a successful comparison. Public and legacy endpoints do not
 expose this tool. No ICEAuth code or scope changes required.
+
+### Phase 7C: deployed agent smoke checks
+
+After deploying the reviewed commit to the existing private MCP endpoint,
+run the read-only CLI smoke test with an explicitly selected calendar and
+Tour V1 itinerary event ID:
+
+```sh
+node scripts/test-private-e2e.mjs CALENDAR_ID --tour-id=EVENT_ID
+```
+
+This performs the existing OAuth + scoped reads, discovers all ten tools,
+checks valid and invalid drafts, audits the authorized calendar, and
+verifies that a wrong calendar is rejected. With an explicit Tour V1 ID
+it also checks the read-only comparison using a synthetic source. Without
+the ID it reports comparison as skipped, not passed. To test a draft
+extracted by GPT from an uploaded source file, use the same command with
+`--draft-file=/path/to/unsaved-tour-draft.json`; the file is validated as
+Tour Draft v1, not parsed as raw Office/PDF data. The script does not print
+record contents or credentials and never submits a proposal. Do not use
+`--revoke` for routine smoke checks: it revokes the CLI's test grant.
+
+This CLI verifies the deployed MCP protocol, not ChatGPT's native file
+extraction, connector schema refresh, or agent interpretation. Validate
+those separately in ChatGPT by uploading an actual source and confirming
+its structured draft, candidate identity and comparison. No actual tour
+file is needed for the synthetic smoke test.

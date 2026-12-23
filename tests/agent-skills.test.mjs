@@ -8,7 +8,7 @@ const read=name=>readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.
 const general=read('icevent'),tour=read('cantop-tour');
 const tools=[calendarDiscoveryTool,...privateTools];
 test('skills have matching portable metadata',()=>{
- for(const name of ['icevent','cantop-tour']){
+ for(const name of ['icevent','cantop-tour','icevent-audit']){
   const source=read(name);
   assert.match(source,new RegExp('^---\\nname: '+name+'\\ndescription: [^\\n]+\\n---\\n'));
  }
@@ -35,3 +35,5 @@ test('tour skill references only supported private tools',()=>{
  assert.match(tour,/UNSAVED DRAFT/);
  assert.match(general,/read-only/);
 });
+
+test('audit skill documents the fixed audit tool and prohibits writes',()=>{const skill=read('icevent-audit');assert.match(skill,/icevent_private_audit_records/);assert.match(skill,/Never create, update, delete, approve, propose/);assert.match(skill,/not assessed/);assert.match(skill,/nextRequest/);});

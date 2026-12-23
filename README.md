@@ -317,16 +317,19 @@ If a result is uncertain, inspect the calendar before resubmitting.
 
 The current ICEAuth-backed private MCP endpoint is
 https://icemcp-private.vercel.app/mcp/private. It uses user-approved calendar
-grants and exposes seven read-only tools, including calendar discovery.
+grants and exposes seven original read-only tools, local Tour Draft Validation,
+and read-only Records Audit. No additional OAuth scope is required.
 The legacy static and II binding modes described above are separate configurations;
 their preview and proposal tools are not available on this deployment.
 
 Portable instructions:
 - [ICEvent general skill](skills/icevent/SKILL.md)
 - [Cantop travel operations skill](skills/cantop-tour/SKILL.md)
+- [ICEvent internal audit skill](skills/icevent-audit/SKILL.md)
 
 For clients supporting Agent Skills, copy the corresponding skill directories
-into the client's documented skill location. Install both for travel operations.
+into the client's documented skill location. Install the general and audit skills for internal audit, or the general and
+travel skills for travel operations.
 For other clients, use the Markdown instructions as agent context alongside
 the authenticated MCP connection. A skill is not a connector, credential,
 or permission grant. The client must independently support the OAuth flow.
@@ -335,3 +338,27 @@ Do not copy private keys or tokens into skill files.
 Run `npm test` to check skill metadata and documented tool contracts against
 the compiled private tool definitions. These checks do not establish that a
 particular AI client follows the instructions or supports skill installation.
+
+
+### Phase 7: GPT Native Audit (read-only)
+
+Use the existing private OAuth connection with icevent.read. The audit tool never
+creates a proposal or invokes any mutation, and reuses the exact existing ICEAuth
+read and live ACL path. No rollout or authorization change is required in ICEAuth.
+
+Call `icevent_private_audit_records` with one kind per read:
+- calendars: optional cursor
+- calendar_events: calendar, start, end (Unix seconds), optional page
+- tour_v1 / tour_v2: calendar, id
+- tours_v2 / activities / appointments: calendar, optional cursor, limit
+
+Numeric identifiers, timestamps and pagination are decimal strings. Follow the
+returned nextRequest and use checkedIds to compare pages within one domain.
+Check each Tour V1 candidate separately. An empty final page only completes that
+pagination sequence; absence of findings is not a clean audit of the entire system.
+An inaccessible or malformed response fails closed without a clean result or
+leaking the underlying response. The tool checks visible summaries, route rows,
+IDs, timestamps, traveller counts, state and public flags. Full ACL/member
+coverage, payment, booking, contract, operational and history fields are not
+assessed. This is a data quality and visible access-indicator review, not security
+or compliance certification. No import or remediation is attempted.

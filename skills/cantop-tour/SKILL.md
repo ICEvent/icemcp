@@ -143,3 +143,14 @@ departures. A displayed review is not permission to write. Do not call V1
 preflight, common Event CRUD, native mutations, or invent approval/receipt
 IDs. The internal ICEAuth count-review module is not exposed through MCP;
 no execution, persisted journal or approval is available in this phase.
+
+## Transaction-specific count review (Phase 14B, internal only)
+
+ICEAuth now has an internal V2-only approval/journal foundation. It binds
+a particular native revision and exact count review to a short-lived
+challenge and separately verified human confirmation. Do not claim that
+MCP can prepare or approve this transaction, inspect its private journal,
+or execute it. No new MCP tool, approval endpoint, consent or write scope
+has been exposed. Existing OAuth consent is not transaction approval.
+Continue to show read-only previews and require a separately authorized
+workflow. Never infer successful execution from an approved journal record.

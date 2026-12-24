@@ -101,3 +101,94 @@ test('business context exposed only on private remote MCP and blocked on public 
   finally{await client.close();await server.close();}
  }
 });
+
+const auditTool='icevent_private_tour_business_audit';
+const auditRun=(actors=base(),a=args)=>readDispatcher([String(c)],{},{},undefined,undefined,actors)(auditTool,a);
+const finding=(r,rule)=>r.findings.find(f=>f.rule===rule);
+test('audit reports traceable observations, not operational confirmation or invented financial totals',async()=>{
+ const r=await auditRun();
+ assert.equal(r.auditKind,'calendar_tour_v1_business_audit');
+ assert.equal(r.readOnly,true);assert.equal(r.readiness,'not_certified');assert.equal(r.status,'review_needed');
+ assert.equal(finding(r,'visible_itinerary_date_gap').evidence[0].localDate,'2026-12-25');
+ assert.equal(finding(r,'hotel_nominal_capacity_review').evidence[0].observed,'5');
+ assert.ok(finding(r,'service_configuration_review').evidence.some(e=>e.field==='lunch'));
+ assert.ok(finding(r,'invoice_payment_status_review'));assert.ok(finding(r,'formal_record_total_unavailable'));
+ assert.equal(r.observations.finance.invoices.totals[0].amount,'9007199254740993');
+ assert.equal(r.observations.finance.expenses.totals,null);
+ assert.equal(finding(r,'reserved_confirmation_not_visible'),undefined);
+ assert.ok(r.checks.find(x=>x.domain==='finance').hasUnassessedCoverage);
+ assert.equal(r.coverage.sections.find(x=>x.section==='originalFiles').visibleRows,null);
+});
+test('partial visibility cannot be treated as empty; financial aggregate withheld for capped scan',async()=>{
+ const a=base();a.core.getItineries=async()=>{throw Error('secret')};a.core.getCalendarNotes=async()=>{throw Error('secret')};
+ a.solutions.getRequirementsBySourceDetail=async()=>page([req()],[11n]);
+ a.solutions.getRequirementReservationsDetail=async()=>page([{...reservation,status:{pending:null}}],[12n]);
+ a.ledger.findInvoicesV2=async (_,__,p)=>[invoice({id:'INV-'+p})];a.ledger.findExpensesV2=async()=>[];
+ const r=await auditRun(a);
+ assert.equal(finding(r,'visible_itinerary_date_gap'),undefined);assert.equal(finding(r,'reserved_confirmation_not_visible'),undefined);
+ assert.ok(finding(r,'reservation_confirmation_unassessed'));assert.equal(r.checks.find(x=>x.domain==='itinerary').outcome,'not_assessed');
+ assert.equal(r.observations.finance.invoices.totals,null);assert.equal(r.observations.visibleNativeItineraryRows,null);
+ assert.equal(r.coverage.sections.find(x=>x.section==='linkedNotes').visibleRows,null);
+ assert.ok(!JSON.stringify(r,(_,v)=>typeof v==='bigint'?String(v):v).includes('secret'));
+});
+test('terminal tours require reconciliation, not fresh service planning',async()=>{
+ for(const status of [{canceled:null},{finished:null}]){
+  const a=base();a.core.getTour=async()=>[root({status,guide:{name:'',phone:[]},driver:{name:'',phone:[]}})];
+  const r=await auditRun(a);
+  for(const rule of ['guide_name_blank','driver_name_blank','service_configuration_review','requirement_not_terminal_or_reserved'])assert.equal(finding(r,rule),undefined);
+  assert.ok(finding(r,'terminal_tour_open_requirement'));assert.equal(r.readiness,'not_certified');
+ }
+});
+test('local dates handle DST, departure-day hotel is optional, meal identity uses recorded price categories',async()=>{
+ const a=base(),dates=['2026-03-07T20:00:00Z','2026-03-08T19:00:00Z','2026-03-09T19:00:00Z'].map(d=>BigInt(Date.parse(d)/1000));
+ a.core.getTour=async()=>[root({arrive:dates[0],departure:dates[2],days:3n})];
+ a.core.getItineries=async()=>dates.map((d,i)=>day({day:d,breakfast:{...m,cadult:2n,cchild:10n,count:i===0?999n:12n},hotel:i===2?{...h,contact:{...supplier,code:'',name:''}}:h}));
+ const r=await auditRun(a);
+ assert.equal(r.observations.expectedInclusiveLocalDays,3);
+ assert.equal(finding(r,'visible_itinerary_date_gap'),undefined);assert.equal(finding(r,'declared_day_count_differs'),undefined);
+ assert.equal(finding(r,'meal_count_inconsistent').occurrences,1);
+ assert.ok(!finding(r,'service_configuration_review').evidence.some(e=>e.field==='hotel'));
+ assert.equal(finding(r,'meal_guest_coverage_review'),undefined);
+});
+test('audit rejects supplied snapshots, bad calendar, invalid input, and foreign relationships',async()=>{
+ let calls=0;const a=base();a.core.getTour=async()=>{calls++;return [root()]};
+ for(const invalid of [{...args,snapshot:{}},{...args,id:'0'},{...args,calendar:'43'},{...args,version:'v2'}])await assert.rejects(auditRun(a,invalid));
+ assert.equal(calls,0);
+ a.ledger.findInvoicesV2=async()=>[invoice({planId:[{todoId:id}]})];await assert.rejects(auditRun(a));
+ let roots=0;const b=base();b.core.getTour=async()=>[root({adult:++roots===1?10n:11n})];await assert.rejects(auditRun(b));
+});
+test('confirmed reservation evidence only from linked current child records',async()=>{
+ const a=base();a.solutions.getRequirementReservationsDetail=async()=>page([]);
+ assert.ok(finding(await auditRun(a),'reserved_confirmation_not_visible'));
+ a.solutions.getRequirementDetail=async()=>[req({updatedAt:2n})];
+ const r=await auditRun(a);
+ assert.equal(finding(r,'reserved_confirmation_not_visible'),undefined);
+ assert.ok(finding(r,'reservation_confirmation_unassessed'));
+});
+test('financial totals preserve exact minor units, currency and scale; drafts and voids excluded',async()=>{
+ const a=base();a.ledger.findInvoicesV2=async (_,__,p)=>p!==1n?[]:[
+  invoice(),invoice({id:'INV-2',total:[money(10n)]}),
+  invoice({id:'INV-3',total:[{amount:5n,decimals:3,currency:'CAD'}]}),
+  invoice({id:'INV-4',total:[{amount:20n,decimals:2,currency:'USD'}],dueAt:[stamp-1n]}),
+  invoice({id:'INV-D',lifecycle:{draft:null}}),invoice({id:'INV-V',lifecycle:{voided:null}})
+ ];
+ const r=await auditRun(a),f=r.observations.finance.invoices;
+ assert.equal(f.formalRecords,4);
+ assert.deepEqual(f.totals,[{currency:'CAD',decimals:2,amount:'9007199254741003',records:2},{currency:'CAD',decimals:3,amount:'5',records:1},{currency:'USD',decimals:2,amount:'20',records:1}]);
+ assert.ok(finding(r,'invoice_due_date_precedes_issue_date'));
+});
+test('audit evidence samples bounded without dropping occurrence count',async()=>{
+ const a=base(),blank={...supplier,code:'',name:''};
+ a.core.getTour=async()=>[root({departure:stamp+5n*86400n,days:6n})];
+ a.core.getItineries=async()=>Array.from({length:6},(_,i)=>day({day:stamp+BigInt(i)*86400n,hotel:{...h,contact:blank},breakfast:{...m,contact:blank},lunch:{...m,contact:blank},dinner:{...m,contact:blank}}));
+ const f=finding(await auditRun(a),'service_configuration_review');
+ assert.equal(f.occurrences,23);assert.equal(f.evidence.length,16);assert.equal(f.evidenceTruncated,true);
+});
+test('audit is private remote-only and rejects direct legacy or public calls',async()=>{
+ for(const [pub,remote] of [[true,true],[false,false],[false,true]]){
+  const reader=Object.assign(async()=>({ok:true}),remote?{remoteReadOnly:true}:{});
+  const server=createMcpServer(pub,reader),client=new Client({name:'audit-test',version:'1'}),[a,b]=InMemoryTransport.createLinkedPair();
+  try{await server.connect(a);await client.connect(b);assert.equal((await client.listTools()).tools.some(t=>t.name===auditTool),!pub&&remote);assert.equal(!!(await client.callTool({name:auditTool,arguments:args})).isError,pub||!remote);}
+  finally{await client.close();await server.close();}
+ }
+});

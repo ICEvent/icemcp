@@ -18,7 +18,7 @@ test('skills have matching portable metadata',()=>{
 test('general skill references exactly the private data read tools',()=>{
  const names=[...new Set(general.match(/icevent_private_[a-z0-9_]+/g))].sort();
  assert.deepEqual(names,tools.map(t=>t.name).sort());
- assert.equal(tools.length,47);
+ assert.equal(tools.length,48);
 });
 test('documented data tool arguments match live schemas',()=>{
  for(const tool of privateTools){

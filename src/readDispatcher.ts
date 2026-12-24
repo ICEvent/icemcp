@@ -3,6 +3,8 @@ import {extraFinanceDefinitions,financeOperations,financeIdls,financeRead,financ
 export {financeOperations} from "./financeReads.js";
 import {tourContextOperation,tourContextDefinition,tourContextIdls,tourBusinessContext,type TourContextActors} from "./tourBusinessContext.js";
 export {tourContextOperation} from "./tourBusinessContext.js";
+import {tourAuditOperation,tourAuditDefinition,analyzeTourBusinessContext} from "./tourBusinessAudit.js";
+export {tourAuditOperation} from "./tourBusinessAudit.js";
 export function createReadIdls(I: typeof IDL) {
 const n = I.Nat, t = I.Text, opt = I.Opt(n);
 const variant = (...keys: string[]) => I.Variant(Object.fromEntries(keys.map(k => [k, I.Null])));
@@ -134,6 +136,7 @@ const definitions = [
   ["appointment_booking_settings", "Read legacy appointment calendar booking configuration (timezone, hours, slot length). Combine with occupied intervals for preliminary review only; not proof of availability.", "", ""],
   ...extraFinanceDefinitions,
   tourContextDefinition,
+  tourAuditDefinition,
 ];
   // New operations append to the existing array to retain legacy tool ordering.
 const pattern = "^(0|[1-9][0-9]{0,19})$";
@@ -185,7 +188,12 @@ export function readDispatcher(allowed: string[], core: Core, solutions: Solutio
   return async (name: string, args: Record<string, unknown>) => {
     if (!validReadArguments(name,args) || !allowed.includes(args.calendar)) throw Error("Invalid request");
     const operation=name.slice("icevent_private_".length);
-    if(operation===tourContextOperation){if(!contextActors)throw Error("Unavailable");return tourBusinessContext(contextActors,BigInt(args.calendar),BigInt(args.id));}
+    if(operation===tourContextOperation||operation===tourAuditOperation){
+      if(!contextActors)throw Error("Unavailable");
+      const calendar=BigInt(args.calendar),id=BigInt(args.id);
+      const context=await tourBusinessContext(contextActors,calendar,id);
+      return operation===tourAuditOperation?analyzeTourBusinessContext(context,calendar,id):context;
+    }
     if(financeOperations.includes(operation as any)){if(!ledger)throw Error("Unavailable");return financeRead(ledger,operation,args as Record<string,string>);}
     const a = Object.fromEntries(Object.entries(args).filter(([k])=>!financeTextFields.has(k)).map(([k,v]) => [k, BigInt(v)]));
     const { calendar, id, start, end, page = 0n, limit = 20n } = a;

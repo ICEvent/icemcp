@@ -18,14 +18,14 @@ test('skills have matching portable metadata',()=>{
 test('general skill references exactly the private data read tools',()=>{
  const names=[...new Set(general.match(/icevent_private_[a-z0-9_]+/g))].sort();
  assert.deepEqual(names,tools.map(t=>t.name).sort());
- assert.equal(tools.length,58);
+ assert.equal(tools.length,59);
 });
 test('documented data tool arguments match live schemas',()=>{
  for(const tool of privateTools){
   const row=general.split('\n').find(line=>line.startsWith('| '+tool.name+' |'));
   assert.ok(row,tool.name);
   assert.ok(tool.inputSchema.required.includes('calendar'));
-  const args=(row.split('|')[2].match(/[a-zA-Z_]+/g)??[]).filter(word=>['start','end','page','id','cursor','limit','status','type','finished','invoiceId','query','currency','lifecycle','paymentStatus','code','payeeCode','planKind','planId','adult','child','infant','arrive','departure','expectedPlanFingerprint','occurrenceId','itemId','operationId'].includes(word));
+  const args=(row.split('|')[2].match(/[a-zA-Z_]+/g)??[]).filter(word=>['start','end','page','id','cursor','limit','status','type','finished','invoiceId','query','currency','lifecycle','paymentStatus','code','payeeCode','planKind','planId','adult','child','infant','arrive','departure','expectedPlanFingerprint','expectedPreviewFingerprint','occurrenceId','itemId','operationId'].includes(word));
   assert.deepEqual([...new Set(args)].sort(),Object.keys(tool.inputSchema.properties).filter(k=>k!=='calendar').sort());
   assert.equal(tool.inputSchema.additionalProperties,false);
  }

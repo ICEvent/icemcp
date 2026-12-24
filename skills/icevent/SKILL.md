@@ -32,6 +32,7 @@ Use the connected ICEvent Private MCP server (https://icemcp-private.vercel.app/
 | icevent_private_tour_resource_reservations_v2 | id, cursor?, limit? |
 | icevent_private_tour_commerce_links_v2 | id, itemId |
 | icevent_private_tour_mutation_receipt_v2 | id, operationId |
+| icevent_private_tour_count_change_preview_v2 | id, adult, child, infant, expectedPreviewFingerprint |
 | icevent_private_activities | cursor optional, limit optional 1–50 |
 | icevent_private_appointments | cursor optional, limit optional 1–50 |
 | icevent_private_calendar | None |
@@ -92,3 +93,11 @@ Tour business context: requires explicit V4 read consent; returns scoped V1 oper
 ## Canonical Tour V2 operations
 
 Use the V2 list and exact V2 ID, never a legacy Event ID. New context reads require freshly approved V5 read consent and native permissions; reconnect if denied. Booking, assignments and resource reservations have separate native ACL. Use nextCursor for additional pages; partial/unavailable/unsupported does not mean empty. Commerce links are declared references. Context may resolve exact same-Calendar supplier, invoice and payment records separately (bounded); this does not establish correctness of their declared association or settlement. Expense and document relationships remain unsupported. Revision and receipt reads are restricted to native authority; a missing receipt is not proof of failed execution. A context is non-atomic and its revision does not cover child resources. None of these operations writes or approves anything.
+
+### Canonical V2 passenger previews (Phase 15A)
+
+For a passenger-count change request, use the read-only
+`icevent_private_tour_count_change_preview_v2` with explicit absolute targets
+and exact V2 ID after fresh V6 read consent. See cantop-tour for clarification
+of relative changes, incomplete evidence and stale previews. This capability
+does not expand write access or authorize approval/execution; no V1 fallback.

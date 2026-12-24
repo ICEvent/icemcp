@@ -174,3 +174,21 @@ real Redis AOF. It is not an exposed MCP capability. Do not describe local
 fixture verification as actual production ACL, Internet Identity human
 approval, or production transaction availability. Existing public/private
 MCP scopes and tools are unchanged.
+
+## Canonical passenger count review (Phase 15A)
+
+Use `icevent_private_tour_count_change_preview_v2` only with an exact V2
+Calendar/Tour ID and explicit absolute adult, child or infant targets (decimal
+strings). Zero is a valid target; omission means unchanged. For "add two
+people", clarify the passenger category and read the native current counts
+before calculating an absolute target. Never use an Event ID or a V1
+fallback. This tool requires fresh V6 read consent; older V5 canonical reads
+are preserved. Show before/after/delta, native revision, draft/occurrence
+constraints and incomplete dependency coverage. Bookings and finance are
+not examined by the preview; read them separately as authorized. Do not
+infer supplier availability or payment state. The optional
+`expectedPreviewFingerprint` detects changed observed evidence, not an
+atomic dependency snapshot, approval or execution token. If stale, obtain
+a new preview and ask the user to review. No approval, operation ID, journal,
+write or retry is authorized. Phase 14D live integration is still a separate
+release gate.

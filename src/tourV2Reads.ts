@@ -1,9 +1,11 @@
 // Source: ICEvent/icevent_service master 339c369 (Tour V2 canonical store,
 // Occurrence, Itinerary, BookingBinding, ResourceReservation, TourAssignment,
 // ItineraryCommerce). Only native reads; never interpret a V1/Event ID as V2.
+import {createHash} from "node:crypto";
 import type {IDL} from "@icp-sdk/core/candid";
 import {financeIdls} from "./financeReads.js";
 
+export const tourV2CountPreviewOperation="tour_count_change_preview_v2";
 export const tourV2Definitions=[
  ["tour_business_context_v2","Read canonical V2 tour, revision, departures, itinerary, bookings, staff, resource reservations and declared commerce references. Bounded non-atomic context; explicit coverage; no V1 fallback.","id",""],
  ["tour_revision_v2","Read canonical Tour V2 and its native revision; owner or explicit native read grant required. Not an approval.","id",""],
@@ -13,12 +15,21 @@ export const tourV2Definitions=[
  ["tour_resource_reservations_v2","Read native-authorized V2 resource reservations; not resource availability. Exclusive reservation ID cursor.","id","cursor limit"],
  ["tour_commerce_links_v2","Read declared commerce references for a checked canonical itinerary item. Not verified supplier, document or settlement details.","id itemId",""],
  ["tour_mutation_receipt_v2","Look up the caller's accepted native V2 count mutation receipt by exact operation ID. No execution; missing receipt is not proof of failure.","id operationId",""],
+ [tourV2CountPreviewOperation,"Read-only canonical V2 passenger count preview. Supply one or more absolute adult/child/infant targets; omitted counts unchanged and zero is explicit. Returns native revision, bounded dependency evidence and advisory preview fingerprint; never approves, prepares a transaction, or writes.","id","adult child infant expectedPreviewFingerprint"],
 ];
 export const tourV2Operations=tourV2Definitions.map(d=>d[0]);
 export function tourV2FieldPattern(operation:string,key:string){
+ if(operation===tourV2CountPreviewOperation){
+  if(["adult","child","infant"].includes(key))return "^(0|[1-9][0-9]{0,5})$";
+  if(key==="expectedPreviewFingerprint")return "^[a-f0-9]{64}$";
+ }
  return tourV2Operations.includes(operation)&&key==="operationId"?"^[a-f0-9]{64}$":undefined;
 }
 export function validateTourV2Input(operation:string,a:Record<string,unknown>){
+ if(operation===tourV2CountPreviewOperation){
+  const supplied=["adult","child","infant"].filter(k=>Object.hasOwn(a,k));
+  return supplied.length>0&&supplied.every(k=>typeof a[k]==="string"&&/^(0|[1-9][0-9]{0,5})$/.test(a[k] as string)&&Number(a[k])<=100000);
+ }
  return !tourV2Operations.includes(operation)||(a.occurrenceId!=="0"&&a.itemId!=="0");
 }
 export function tourV2Idls(I:typeof IDL){
@@ -238,6 +249,52 @@ export async function readTourV2(actors:TourV2Actors,operation:string,args:Recor
    const before=counts(r.before),after=counts(r.after),patch:Record<string,unknown>={};
    for(const k of ["adult","child","infant"] as const){const v=opt(r.input.patch[k]);if(v!==null&&!nat(v))bad();if(after[k]!==(v??before[k]))mismatch();patch[k]=v}
    data={status:"read",receipt:{operationId:args.operationId,expectedRevision:r.input.expectedRevision,resultingRevision:r.resultingRevision,patch,before,after,committedAt:r.committedAt}};break
+ }
+ case tourV2CountPreviewOperation: {
+   const fields=["adult","child","infant"] as const;
+   const before=Object.fromEntries(fields.map(k=>[k,String(original.travellers[k])]));
+   const target=Object.fromEntries(fields.map(k=>[k,args[k]??null]));
+   const after=Object.fromEntries(fields.map(k=>[k,target[k]??before[k]]));
+   const delta=Object.fromEntries(fields.map(k=>[k,String(BigInt(after[k])-BigInt(before[k]))]));
+   const total=(x:Record<string,string>)=>fields.reduce((sum,k)=>sum+BigInt(x[k]),0n);
+   const base={before,target,after,delta,totalBefore:String(total(before)),totalAfter:String(total(after)),totalDelta:String(total(after)-total(before)),
+     tourStatus:original.status,executionAllowed:false,approvalRequired:true,approvalRecorded:false,journalPersisted:false,
+     fingerprintIsApproval:false,dependenciesAtomic:false,requiresOutOfBandReview:true};
+   const rev=await safe(async()=>({status:"read",...(await revision())}));
+   if(rev.status!=="read"){
+     data={...base,status:"unavailable",reason:"native_revision_unavailable",revision:null,previewFingerprint:null,dependencies:{status:"not_examined"},nextAction:"obtain_native_read_authority"};break;
+   }
+   if(json(rev.tour)!==json(original))mismatch();
+   const [oc,it,staff]=await Promise.all([safe(async()=>({status:"read",items:await occurrences()})),safe(async()=>({status:"read",...(await itinerary())})),safe(()=>assignments(0n,50))]);
+   if(oc.status==="read"&&it.status==="read")verifyOccurrenceRefs(it.items,oc.items);
+   const resources=oc.status==="read"?await safe(()=>reservations(oc.items,0n,50)):unavailable();
+   const selected=it.status==="read"?it.items.slice(0,10):[];
+   const links=await Promise.all(selected.map(async(i:any)=>({itemId:i.id,...await safe(()=>commerce(i.id))})));
+   const commerceStatus=it.status!=="read"?"unavailable":selected.length===it.items.length&&links.every(x=>x.status==="read")?"read":"partial";
+   // Only summarized evidence leaves this tool. Do not disclose staff identities,
+   // supplier/payment data or raw records. Nonempty evidence is not a quantity,
+   // availability, settlement or complete dependency guarantee.
+   const observed=(s:any,key="items")=>({status:s.status,observedCount:Array.isArray(s[key])?s[key].length:null});
+   const dependencies={occurrences:observed(oc),itinerary:{status:it.status,observedDays:it.days?.length??null,observedItems:it.items?.length??null},
+     staffAssignments:observed(staff),resourceReservations:observed(resources),commerce:{status:commerceStatus,observedItems:it.status==="read"?links.length:null,
+       itemsWithDeclaredLinks:it.status!=="read"?null:links.filter(x=>x.status==="read"&&x.links&&Object.values(x.links).some(v=>Array.isArray(v)?v.length>0:v!==null)).length},
+     bookings:{status:"not_examined"},finance:{status:"not_examined"},externalCommitments:{status:"unknown"}};
+   const latest=await revision(true);if(latest.revision!==rev.revision||json(latest.tour)!==json(original))mismatch();
+   // The advisory fingerprint covers exactly observed scope/plan/evidence,
+   // not the future state or unknown children. Do not include volatile
+   // observation time. No native operation ID or executable manifest.
+   const fingerprint=createHash("sha256").update(json({version:1,calendar,id,subject,revision:rev.revision,original,target,
+     occurrenceEvidence:oc,itineraryEvidence:it,staffEvidence:staff,resourceEvidence:resources,commerceEvidence:links,dependencies})).digest("hex");
+   let status="review_required",reason="pilot_read_checks_observed";
+   if(original.status!=="draft"){status="blocked";reason="native_draft_only";}
+   else if(oc.status!=="read"){status="unavailable";reason="canonical_occurrences_unavailable";}
+   else if(oc.items.length){status="blocked";reason="canonical_occurrences_require_separate_review";}
+   else if(fields.every(k=>before[k]===after[k])){status="no_change";reason="absolute_targets_equal_current_counts";}
+   const eligibility={status,reason};
+   if(args.expectedPreviewFingerprint!==undefined&&args.expectedPreviewFingerprint!==fingerprint){status="stale_review";reason="observed_preview_changed";}
+   data={...base,status,reason,eligibility,revision:String(rev.revision),previewFingerprint:fingerprint,dependencies,
+     nextAction:"human_review_only_no_execution",limitations:["Native update authority not established by this read.","Observed dependencies are bounded and non-atomic; missing, partial and denied sections are unknown.","No occurrence does not prove no supplier, booking, financial or out-of-band commitment.","No write, approval, journal, operation ID or transaction was created."]};
+   break;
  }
  case "tour_business_context_v2": {
    const rev=await safe(async()=>({status:"read",...(await revision())}));

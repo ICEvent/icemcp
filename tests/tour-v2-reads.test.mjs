@@ -81,3 +81,55 @@ test('referenced ledger records must match exact opaque ID and Calendar',async()
  const denied=await fixture({}, {getInvoiceV2:async()=>({err:'denied'})}).read('tour_business_context_v2');
  assert.equal(denied.financialRecords.invoices.status,'partial');assert.equal(denied.financialRecords.invoices.items[0].status,'unavailable');
 });
+
+const previewOp='tour_count_change_preview_v2';
+const noDeparture={getTourOccurrencesV2:async()=>ok([]),getTourItineraryV2:async()=>ok({days:[],items:[]}),getTourStaffAssignmentsV2:async()=>ok([]),listTourResourceReservationsV2:async()=>page([])};
+test('V2 count preview uses absolute targets, explicit zero, omission and exact arithmetic; creates no approval or operation',async()=>{
+ const f=fixture(noDeparture),p=await f.read(previewOp,{adult:'6',child:'0'});
+ assert.equal(p.status,'review_required');assert.equal(p.resourceId,'tour:v2:7');assert.equal(p.revision,'2');
+ assert.deepEqual(p.before,{adult:'4',child:'1',infant:'0'});assert.deepEqual(p.target,{adult:'6',child:'0',infant:null});
+ assert.deepEqual(p.after,{adult:'6',child:'0',infant:'0'});assert.deepEqual(p.delta,{adult:'2',child:'-1',infant:'0'});
+ assert.equal(p.totalBefore,'5');assert.equal(p.totalAfter,'6');assert.equal(p.totalDelta,'1');
+ assert.equal(p.dependencies.occurrences.observedCount,0);assert.equal(p.dependencies.externalCommitments.status,'unknown');
+ assert.match(p.previewFingerprint,/^[a-f0-9]{64}$/);assert.equal(p.approvalRecorded,false);assert.equal(p.journalPersisted,false);assert.equal(p.executionAllowed,false);
+ assert.equal(Object.hasOwn(p,'operationId'),false);assert.ok(f.calls.every(k=>/^(get|list)/.test(k)));
+ assert.equal((await f.read(previewOp,{adult:'4'})).status,'no_change');
+});
+test('preview input rejects missing, over-limit, noncanonical, relative and arbitrary action fields before native reads',async()=>{
+ for(const args of [{},{adult:'100001'},{adult:'01'},{adult:'-1'},{adult:'1.0'},{adult:1},{adult:' 1'},{adult:'2',delta:'1'},{adult:'2',operationId:op},{adult:'2',expectedPreviewFingerprint:'A'.repeat(64)},{adult:'2',calendar:'43'},{adult:'2',id:'0'}]){
+   const f=fixture();await assert.rejects(f.read(previewOp,args));assert.equal(f.calls.length,0);
+ }
+ assert.equal((await fixture(noDeparture).read(previewOp,{adult:'100000'})).after.adult,'100000');
+});
+test('all lifecycle and occurrence gates fail closed, even cancelled occurrence',async()=>{
+ const scheduled=await fixture().read(previewOp,{adult:'6'});assert.equal(scheduled.status,'blocked');assert.equal(scheduled.reason,'canonical_occurrences_require_separate_review');
+ const cancelled=await fixture({getTourOccurrencesV2:async()=>ok([{...occurrence,status:{cancelled:null}}])}).read(previewOp,{adult:'6'});assert.equal(cancelled.status,'blocked');
+ for(const status of ['confirmed','operating','completed','cancelled','archived']){
+   const t={...original,status:{[status]:null}};
+   const p=await fixture({...noDeparture,getTourV2:async()=>ok(t),getTourRevisionV2:async()=>ok({tour:t,revision:2n})}).read(previewOp,{adult:'6'});
+   assert.equal(p.reason,'native_draft_only');assert.equal(p.executionAllowed,false);
+ }
+});
+test('denied native revision or occurrence is unavailable, and partial dependency evidence is not absence',async()=>{
+ const f=fixture({getTourRevisionV2:async()=>({err:{unavailable:null}})});
+ const p=await f.read(previewOp,{adult:'6'});assert.equal(p.status,'unavailable');assert.equal(p.previewFingerprint,null);assert.deepEqual(f.calls,['getTourV2','getTourRevisionV2','getTourV2']);
+ const q=await fixture({...noDeparture,getTourOccurrencesV2:async()=>({err:'denied'}),getTourItineraryV2:async()=>({err:'denied'})}).read(previewOp,{adult:'6'});
+ assert.equal(q.status,'unavailable');assert.equal(q.dependencies.occurrences.observedCount,null);assert.equal(q.dependencies.commerce.observedItems,null);
+ const r=await fixture({...noDeparture,getTourStaffAssignmentsV2:async()=>({err:'denied'})}).read(previewOp,{adult:'6'});assert.equal(r.status,'review_required');assert.equal(r.dependencies.staffAssignments.observedCount,null);
+});
+test('advisory fingerprint stable for identical observed evidence, changed targets or dependency status stale, never approval',async()=>{
+ const f=fixture(noDeparture),p=await f.read(previewOp,{adult:'6'});
+ const same=await f.read(previewOp,{adult:'6',expectedPreviewFingerprint:p.previewFingerprint});assert.equal(same.previewFingerprint,p.previewFingerprint);assert.equal(same.status,'review_required');
+ const changed=await f.read(previewOp,{adult:'7',expectedPreviewFingerprint:p.previewFingerprint});assert.equal(changed.status,'stale_review');assert.equal(changed.eligibility.status,'review_required');
+ const scheduled=await fixture().read(previewOp,{adult:'6',expectedPreviewFingerprint:p.previewFingerprint});assert.equal(scheduled.status,'stale_review');assert.equal(scheduled.eligibility.status,'blocked');
+ assert.equal(changed.fingerprintIsApproval,false);
+});
+test('preview detects native revision race, wrong calendar and foreign child references; returns only dependency summaries',async()=>{
+ let n=1;await assert.rejects(fixture({...noDeparture,getTourRevisionV2:async()=>ok({tour:original,revision:BigInt(n++)})}).read(previewOp,{adult:'6'}));
+ await assert.rejects(fixture({getTourV2:async()=>ok({...original,calendar:99n})}).read(previewOp,{adult:'6'}));
+ await assert.rejects(fixture({getTourOccurrencesV2:async()=>ok([{...occurrence,source:ref('tour','v2:99')}])}).read(previewOp,{adult:'6'}));
+ const p=await fixture().read(previewOp,{adult:'6'});const serialized=JSON.stringify(p,(_,v)=>typeof v==='bigint'?String(v):v);
+ assert.equal(p.dependencies.commerce.itemsWithDeclaredLinks,1);
+ for(const privateField of ['"subject":"staff"','INV-3','"title":"Hotel"','"reservationId"'])assert.ok(!serialized.includes(privateField));
+ assert.equal(p.dependencies.finance.status,'not_examined');
+});

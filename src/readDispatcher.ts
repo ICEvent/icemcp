@@ -1,3 +1,5 @@
+import {tourV2Definitions,tourV2Operations,tourV2FieldPattern,validateTourV2Input,tourV2Idls,readTourV2,type TourV2Actors} from "./tourV2Reads.js";
+export {tourV2Operations} from "./tourV2Reads.js";
 import type { IDL } from "@icp-sdk/core/candid";
 import {extraFinanceDefinitions,financeOperations,financeIdls,financeRead,financeFieldPattern,financeTextFields,validateFinanceInput} from "./financeReads.js";
 export {financeOperations} from "./financeReads.js";
@@ -96,7 +98,7 @@ const ledgerIDL = () => I.Service({
 const comto = I.Variant({calendar:n,event:n,todo:n,note:n,other:t,user:t});
 const comment = I.Record({timestamp:I.Int,user:t,comto,comment:t});
 const ramIDL = () => I.Service({getComments:query([comto,n],I.Vec(comment))});
-return {coreIDL,solutionsIDL,ledgerIDL,ramIDL,...tourContextIdls(I)};
+return {coreIDL,solutionsIDL,ledgerIDL,ramIDL,...tourContextIdls(I),...tourV2Idls(I)};
 }
 
 const definitions = [
@@ -143,6 +145,7 @@ const definitions = [
   tourAuditDefinition,
   tourChangeDefinition,
   tourTransactionDefinition,
+  ...tourV2Definitions,
 ];
   // New operations append to the existing array to retain legacy tool ordering.
 const pattern = "^(0|[1-9][0-9]{0,19})$";
@@ -153,7 +156,7 @@ export const privateTools = definitions.map(([key, description, fields, optional
     type: "object" as const, additionalProperties: false,
     required: ["calendar", ...fields.split(" ").filter(Boolean)],
     properties: Object.fromEntries(("calendar " + fields + " " + optional).split(" ").filter(Boolean)
-      .map(k => [k, { type: "string", pattern: tourChangeFieldPattern(key,k) ?? financeFieldPattern(key,k) ?? (k === "query" ? "^[^\\u0000-\\u001f\\u007f]{1,200}$" : k === "invoiceId" ? "^[^\\u0000-\\u001f\\u007f]{1,128}$" : pattern), ...(k === "limit" ? {description:"1–50, default 20"} : {}) }])),
+      .map(k => [k, { type: "string", pattern: tourV2FieldPattern(key,k) ?? tourChangeFieldPattern(key,k) ?? financeFieldPattern(key,k) ?? (k === "query" ? "^[^\\u0000-\\u001f\\u007f]{1,200}$" : k === "invoiceId" ? "^[^\\u0000-\\u001f\\u007f]{1,128}$" : pattern), ...(k === "limit" ? {description:"1–50, default 20"} : {}) }])),
   },
 }));
 
@@ -185,15 +188,16 @@ export function validReadArguments(name: string, args: unknown): args is Record<
   if (n("page","0") > 100n || n("limit","20") < 1n || n("limit","20") > 50n ||
       n("status","0") > 2n || n("finished","0") > 1n || (name.endsWith("_todos") && n("type","0") > 5n)) return false;
   if ("start" in a && "end" in a && (n("end","0") <= n("start","0") || n("end","0")-n("start","0") > 366n*86400n)) return false;
-  return validateFinanceInput(name.slice("icevent_private_".length),a)&&validateTourChangeInput(name,a);
+  return validateFinanceInput(name.slice("icevent_private_".length),a)&&validateTourChangeInput(name,a)&&validateTourV2Input(name.slice("icevent_private_".length),a);
 }
 
 // Only fixed, source-verified methods below are called. Never dispatch an arbitrary method supplied by a client.
 type ComponentActor = Record<string, (...args: any[]) => Promise<any>>;
-export function readDispatcher(allowed: string[], core: Core, solutions: Solutions, ledger?: ComponentActor, ram?: ComponentActor, contextActors?:TourContextActors) {
+export function readDispatcher(allowed: string[], core: Core, solutions: Solutions, ledger?: ComponentActor, ram?: ComponentActor, contextActors?:TourContextActors,v2Actors?:TourV2Actors) {
   return async (name: string, args: Record<string, unknown>) => {
     if (!validReadArguments(name,args) || !allowed.includes(args.calendar)) throw Error("Invalid request");
     const operation=name.slice("icevent_private_".length);
+    if(tourV2Operations.includes(operation)){if(!v2Actors)throw Error("Unavailable");return readTourV2(v2Actors,operation,args);}
     if(operation===tourContextOperation||operation===tourAuditOperation||operation===tourChangeOperation||operation===tourTransactionOperation){
       if(!contextActors)throw Error("Unavailable");
       const calendar=BigInt(args.calendar),id=BigInt(args.id);

@@ -1,3 +1,4 @@
+import {tourV2Operations} from "./tourV2Reads.js";
 import {tourTransactionOperation} from "./tourTransactionPreflight.js";
 import {tourChangeOperation} from "./tourChangePlan.js";
 import {tourAuditOperation} from "./tourBusinessAudit.js";
@@ -53,7 +54,7 @@ export function toText(value: unknown): string {
   return JSON.stringify(serialize(value), null, 2);
 }
 
-const remoteOnlyReads = new Set([...extraFinanceDefinitions.map(t=>"icevent_private_"+t[0]),"icevent_private_"+tourContextOperation,"icevent_private_"+tourAuditOperation,"icevent_private_"+tourChangeOperation,"icevent_private_"+tourTransactionOperation]);
+const remoteOnlyReads = new Set([...tourV2Operations.map(op=>"icevent_private_"+op),...extraFinanceDefinitions.map(t=>"icevent_private_"+t[0]),"icevent_private_"+tourContextOperation,"icevent_private_"+tourAuditOperation,"icevent_private_"+tourChangeOperation,"icevent_private_"+tourTransactionOperation]);
 const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_event", "icevent_get_registration_status"]);
 
 export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof privateReader>): Server {

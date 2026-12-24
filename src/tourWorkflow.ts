@@ -2,6 +2,7 @@ import { Actor, HttpAgent, type Identity } from "@icp-sdk/core/agent";
 import { IDL as I } from "@icp-sdk/core/candid";
 import { createHash } from "node:crypto";
 import { ICEVENT_CANISTER_ID } from "./canisters/icevent.js";
+import { verifySummary, verifyImportedRoutes } from "./tourImportVerification.js";
 import { input, preview, previewTool } from "./tourPreview.js";
 
 const n=I.Nat,t=I.Text,f=I.Float64;
@@ -58,25 +59,32 @@ export function workflow(calendar:string,agent:Agent,core:Core) {
     const {calendar:_,id:__,location,...rest}=row;
     return {...rest,location:location.address};
   }
-  async function propose(args:unknown) {
+  async function propose(args:unknown, reviewedSnapshot?:unknown) {
     const {draft}=input.parse(args);
     const view=await preview(args,[calendar],core);
     const v=view.values;
     const summary={...v,arrive:BigInt(v.arrive),departure:BigInt(v.departure),days:BigInt(v.days),
       adult:BigInt(v.adult),child:BigInt(v.child),infant:BigInt(v.infant)};
     const person={name:"",phone:[] as []};
+    const checkSnapshot=(id:bigint,old:Tour)=>{
+      if(reviewedSnapshot===undefined)return;
+      const actual={calendar,id:String(id),code:old.code,arrive:String(old.arrive),departure:String(old.departure),tz:old.tz,days:String(old.days),adult:String(old.adult),child:String(old.child),infant:String(old.infant)};
+      if(!verifySummary(reviewedSnapshot,actual).verified)throw Error("Reviewed summary changed");
+    };
     let payload:Action;
     if (draft.operation==="create") {
-      if (draft.routes) throw Error();
+      if (draft.routes || reviewedSnapshot!==undefined) throw Error();
       payload={CreateTour:{...summary,guide:person,driver:person,description:"",location:"",op:""}};
     } else if (draft.operation==="edit") {
       const id=BigInt(draft.id), old=await existing(id);
+      checkSnapshot(id,old);
       if (old.tz!==summary.tz) throw Error();
       const values={...old};
       for (const key of Object.keys(draft.values)) Object.assign(values,{[key]:Reflect.get(summary,key)});
       if (values.departure<=values.arrive) throw Error();
       payload={EditTour:{id,values}};
     } else {
+      if(reviewedSnapshot!==undefined)checkSnapshot(BigInt(draft.id),await existing(BigInt(draft.id)));
       if (view.daily.some(d=>d.conflict)) throw Error();
       const contact={code:"",name:"",phone:"",fax:"",address:"",city:"",province:"",country:"",postcode:""};
       const pay={contact,paytype:0n,paynumber:"",amount:0};
@@ -107,7 +115,7 @@ export function workflow(calendar:string,agent:Agent,core:Core) {
         if (row.id!==id || row.day<1n || row.day>tour.days || days.has(row.day)) throw Error();
         days.add(row.day);
       }
-      before={id,code:tour.code};
+      before={id,tour,days:[...days].map(String).sort()};
     }
     const data={id:p.id,calendar:cid,expires:p.expires,before,action:a};
     return {...data,digest:createHash("sha256").update(json(data)).digest("hex")};
@@ -128,6 +136,15 @@ export function workflow(calendar:string,agent:Agent,core:Core) {
     const claim=await step("confirmAndClaim");
     if (!("ok" in claim) || !("claimed" in claim.ok.status) || claim.ok.id!==p.id ||
         claim.ok.calendar!==cid || json(claim.ok.action)!==json(p.action)) throw Error();
+    // Re-read after claiming, before any business mutation.
+    try {
+      const latest=await review({...claim.ok,status:{pending:null}});
+      if(latest.digest!==shown.digest)throw Error("Review changed after claim");
+    } catch {
+      let reported=false;
+      try { reported="ok" in await step("reportFailure"); } catch {}
+      return json({status:"stale_review",reported});
+    }
     const a=claim.ok.action;
     let result;
     try {
@@ -138,7 +155,27 @@ export function workflow(calendar:string,agent:Agent,core:Core) {
     const ok="ok" in result;
     let reported=false;
     try { reported="ok" in await step(ok?"reportSuccess":"reportFailure"); } catch {}
-    return json({status:ok?"accepted":"rejected",reported,result:"ok" in result?result.ok:undefined});
+    let verification:unknown={status:"not_attempted"};
+    if ("ok" in result) {
+      try {
+        if ("ImportItineraries" in a) {
+          const id=a.ImportItineraries[0].id;
+          await existing(id);
+          const project=(rows:Day[])=>rows.map(r=>({day:Number(r.day),from:r.from,via:r.via,to:r.to}));
+          verification=verifyImportedRoutes(
+            {calendar,id:String(id),rows:project(a.ImportItineraries)},
+            {calendar,id:String(id),rows:project(await core.getItineries(id))});
+        } else {
+          const id="CreateTour" in a?result.ok:a.EditTour.id;
+          const expected="CreateTour" in a?a.CreateTour:a.EditTour.values;
+          const actual=await existing(id);
+          const project=(r:Tour)=>({calendar,id:String(id),code:r.code,arrive:String(r.arrive),departure:String(r.departure),tz:r.tz,days:String(r.days),adult:String(r.adult),child:String(r.child),infant:String(r.infant)});
+          const check=verifySummary(project(expected),project(actual));
+          verification={status:check.verified?"verified":"mismatch",...check};
+        }
+      } catch { verification={status:"unknown"}; }
+    }
+    return json({status:ok?"accepted":"rejected",reported,result:"ok" in result?result.ok:undefined,verification,retryAutomatically:false});
   }
   return {propose,manage};
 }

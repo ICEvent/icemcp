@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../dist/createServer.js";
+import {extraFinanceDefinitions} from "../dist/financeReads.js";
 import { privateReader, privateTools } from "../dist/private.js";
 
 const row = { calendar: 682n, id: 7n };
 const args = { calendar: "682", id: "7" };
 const read = privateReader(["682"], {
-  getTour: async () => [row], getItineries: async () => [{day:1n}],
+  getTour: async () => [row], getItineries: async () => [{id:7n,day:1n}],
   getCalendarEvents: async () => [row],
 }, {
   getTourV2: async () => ({ok:row}), listToursV2: async () => ({ok:[row]}),
@@ -22,7 +23,7 @@ test("read each private projection with explicit calendar", async () => {
   const list = {calendar:"682"};
   const run = (key,a) => read("icevent_private_"+key,a);
   assert.deepEqual(await run("calendar_events",{...list,start:"0",end:"100"}),[row]);
-  assert.deepEqual(await run("tour_v1",args),{overview:row,itinerary:[{day:1n}]});
+  assert.deepEqual(await run("tour_v1",args),{overview:row,itinerary:[{id:7n,day:1n}]});
   assert.deepEqual(await run("tour_v2",args),row);
   assert.deepEqual(await run("tours_v2",list),[row]);
   assert.deepEqual(await run("activities",{...list,cursor:"0"}),{items:[row],nextCursor:8n});
@@ -41,7 +42,7 @@ test("reject unscoped inputs and mismatched backend records before itinerary loo
 test("MCP isolation and sanitized errors", async () => {
   let calls = 0;
   const fail = async () => { calls++; throw Error("secret"); };
-  for (const [pub,reader,count] of [[true,fail,0],[false,undefined,0],[false,fail,7]]) {
+  for (const [pub,reader,count] of [[true,fail,0],[false,undefined,0],[false,fail,privateTools.length-extraFinanceDefinitions.length+2]]) {
     const [clientTransport,serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({name:"test",version:"1"});
     await createMcpServer(pub,reader).connect(serverTransport);

@@ -311,3 +311,143 @@ The server executes with the bound user's delegated identity. Existing Core
 ACLs apply. Review checks and Core updates are separate calls. Concurrent
 changes remain possible. Core batch acceptance does not verify each day.
 If a result is uncertain, inspect the calendar before resubmitting.
+
+
+## Agent Skills (ICEAuth read-only deployment)
+
+The current ICEAuth-backed private MCP endpoint is
+https://icemcp-private.vercel.app/mcp/private. It uses user-approved calendar
+grants and exposes seven original read-only tools, ordinary Event details, local Tour Draft Validation,
+read-only Records Audit, and read-only Tour Draft Comparison. No additional OAuth scope is required.
+The legacy static and II binding modes described above are separate configurations;
+their preview and proposal tools are not available on this deployment.
+
+Portable instructions:
+- [ICEvent general skill](skills/icevent/SKILL.md)
+- [Cantop travel operations skill](skills/cantop-tour/SKILL.md)
+- [ICEvent internal audit skill](skills/icevent-audit/SKILL.md)
+- [Ordinary Event CRUD skill](skills/icevent-events/SKILL.md)
+
+For clients supporting Agent Skills, copy the corresponding skill directories
+into the client's documented skill location. Install the general and audit skills for internal audit, or the general and
+travel skills for travel operations.
+For other clients, use the Markdown instructions as agent context alongside
+the authenticated MCP connection. A skill is not a connector, credential,
+or permission grant. The client must independently support the OAuth flow.
+Do not copy private keys or tokens into skill files.
+
+Run `npm test` to check skill metadata and documented tool contracts against
+the compiled private tool definitions. These checks do not establish that a
+particular AI client follows the instructions or supports skill installation.
+
+
+### Phase 7: GPT Native Audit (read-only)
+
+Use the existing private OAuth connection with icevent.read. The audit tool never
+creates a proposal or invokes any mutation, and reuses the exact existing ICEAuth
+read and live ACL path. No rollout or authorization change is required in ICEAuth.
+
+Call `icevent_private_audit_records` with one kind per read:
+- calendars: optional cursor
+- calendar_events: calendar, start, end (Unix seconds), optional page
+- tour_v1 / tour_v2: calendar, id
+- tours_v2 / activities / appointments: calendar, optional cursor, limit
+
+Numeric identifiers, timestamps and pagination are decimal strings. Follow the
+returned nextRequest and use checkedIds to compare pages within one domain.
+Check each Tour V1 candidate separately. An empty final page only completes that
+pagination sequence; absence of findings is not a clean audit of the entire system.
+An inaccessible or malformed response fails closed without a clean result or
+leaking the underlying response. The tool checks visible summaries, route rows,
+IDs, timestamps, traveller counts, state and public flags. Full ACL/member
+coverage, payment, booking, contract, operational and history fields are not
+assessed. This is a data quality and visible access-indicator review, not security
+or compliance certification. No import or remediation is attempted.
+
+### Phase 7B: GPT native Tour Draft comparison (read-only)
+
+Use the existing ICEAuth private connection and scope icevent.read. Once
+a Tour V1 candidate is selected, call icevent_private_compare_tour_draft
+with {calendar, id, draft}. Inputs use the same decimal IDs and Tour Draft
+v1 schema as earlier tools. The comparison performs one existing scoped
+tour_v1 read (only calendar and id are forwarded to ICEAuth), checks the
+returned record and route IDs, compares summary and daily route fields,
+and returns unsaved_comparison plus validation and review notes. It
+does not auto-match candidates, search an entire calendar, modify records,
+or submit proposals. A missing source value is unknown; missing days
+are review indicators, not deletion instructions. Dates compare only
+local calendar dates; exact times and operational/booking fields remain
+unassessed. Invalid, inaccessible or malformed records must not be
+reported as a successful comparison. Public and legacy endpoints do not
+expose this tool. No ICEAuth code or scope changes required.
+
+### Phase 7C: deployed agent smoke checks
+
+After deploying the reviewed commit to the existing private MCP endpoint,
+run the read-only CLI smoke test with an explicitly selected calendar and
+Tour V1 itinerary event ID:
+
+```sh
+node scripts/test-private-e2e.mjs CALENDAR_ID --tour-id=EVENT_ID
+```
+
+This performs the existing OAuth + scoped reads, discovers all eleven read-only tools,
+checks valid and invalid drafts, audits the authorized calendar, and
+verifies that a wrong calendar is rejected. With an explicit Tour V1 ID
+it also checks the read-only comparison using a synthetic source. Without
+the ID it reports comparison as skipped, not passed. To test a draft
+extracted by GPT from an uploaded source file, use the same command with
+`--draft-file=/path/to/unsaved-tour-draft.json`; the file is validated as
+Tour Draft v1, not parsed as raw Office/PDF data. The script does not print
+record contents or credentials and never submits a proposal. Do not use
+`--revoke` for routine smoke checks: it revokes the CLI's test grant.
+
+This CLI verifies the deployed MCP protocol, not ChatGPT's native file
+extraction, connector schema refresh, or agent interpretation. Validate
+those separately in ChatGPT by uploading an actual source and confirming
+its structured draft, candidate identity and comparison. No actual tour
+file is needed for the synthetic smoke test.
+
+## Ordinary Event CRUD (Phase 8)
+
+The private ICEAuth MCP integration adds four tools:
+
+| Tool | Required arguments beyond calendar |
+| --- | --- |
+| icevent_private_get_event | id |
+| icevent_private_create_event | requestId, values (title, start, end, tz) |
+| icevent_private_update_event | id, expectedRevision, requestId, values (changed fields) |
+| icevent_private_delete_event | id, expectedRevision, requestId, confirmDelete=true |
+
+Use calendar_events for listing, then get_event for current detail. IDs and
+Unix-second timestamps are decimal strings; the timezone is explicit.
+Create private standalone non-recurring common Events only. Patch preserves
+unspecified values, including existing tags, attachments and cost. Public,
+recurring, child and solution-specific events are not writable in this MVP.
+No publication, invitations, recurrence, event status transitions or bulk writes.
+
+Read needs the existing icevent.read grant. Write tool descriptions may be
+discovered with a read-only token for the explicitly allowlisted client and
+calendar when the rollout is active. Their OAuth securitySchemes require both
+scopes; a write call without the write scope returns an authentication challenge
+without contacting ICEAuth. Mutation requires the verified access token to have
+exactly icevent.read plus icevent.event.write and only the configured calendar.
+Deploy compatible ICEAuth first with writes disabled, then this MCP, and
+verify read-only access. To enable after review, set ICEAUTH_EVENT_WRITE_ENABLED
+on ICEAuth. Configure ICEAUTH_EVENT_WRITE_CALENDAR and
+ICEAUTH_EVENT_WRITE_CLIENT_ID to limit the rollout to an existing read-capable
+registered client and a single editable calendar. Set ICEVENT_EVENT_WRITE_ENABLED,
+ICEVENT_EVENT_WRITE_CALENDAR and ICEVENT_EVENT_WRITE_CLIENT_ID on private MCP
+to the matching calendar and client. Obtain fresh user consent for both scopes
+and only that calendar. Refresh the connector tool list if it is cached. Do not change public MCP.
+Existing read-only grants never authorize mutation.
+
+The separate ICEAuth /internal/event-write route checks signed scoped grants,
+live calendar membership (editor/admin for writes), and Core's own ACL.
+Unique UUID v4 request IDs are atomically claimed for 15 minutes per
+subject/calendar; this is a bounded replay guard, not durable end-to-end
+idempotency. Don't retry automatically. Update/delete compare a fresh revision
+before Core mutation; Core has no atomic compare-and-swap in this interface,
+so concurrent changes between read and write remain possible. Deletion checks visible sub-events, not all possible related records. Require explicit
+user confirmation before deletion. Check the verification result before calling
+a mutation successful. No secret or real event is included in tests.

@@ -27,5 +27,10 @@
     "api/private-mcp.ts": {
       "maxDuration": 60
     }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "feat/component-read-tools": false
+    }
   }
 }

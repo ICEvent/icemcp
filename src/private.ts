@@ -7,7 +7,7 @@ import { ICEVENT_CANISTER_ID } from "./canisters/icevent.js";
 
 import { createReadIdls, readDispatcher, type Core, type Solutions } from "./readDispatcher.js";
 import { IDL } from "@icp-sdk/core/candid";
-export const {coreIDL,solutionsIDL}=createReadIdls(IDL);
+export const {coreIDL,solutionsIDL,ledgerIDL,ramIDL}=createReadIdls(IDL);
 export { privateTools } from "./readDispatcher.js";
 const pattern = "^(0|[1-9][0-9]{0,19})$";
 
@@ -28,11 +28,13 @@ export function configurePrivate() {
 export function signedReader(allowed: string[], identity: import("@icp-sdk/core/agent").Identity) {
   const agent = new HttpAgent({ host: "https://ic0.app", identity });
   return privateReader(allowed, Actor.createActor<Core>(coreIDL, {agent, canisterId: ICEVENT_CANISTER_ID}),
-    Actor.createActor<Solutions>(solutionsIDL, {agent, canisterId: "fkyth-qaaaa-aaaaj-qsnma-cai"}));
+    Actor.createActor<Solutions>(solutionsIDL, {agent, canisterId: "fkyth-qaaaa-aaaaj-qsnma-cai"}),
+    Actor.createActor(ledgerIDL,{agent,canisterId:"7qstd-hiaaa-aaaak-aariq-cai"}),
+    Actor.createActor(ramIDL,{agent,canisterId:"pxu6k-jaaaa-aaaap-aaamq-cai"}));
 }
 
-export function privateReader(allowed: string[], core: Core, solutions: Solutions) {
-  const read = readDispatcher(allowed, core, solutions);
+export function privateReader(allowed: string[], core: Core, solutions: Solutions, ledger?: Parameters<typeof readDispatcher>[3], ram?: Parameters<typeof readDispatcher>[4]) {
+  const read = readDispatcher(allowed, core, solutions, ledger, ram);
   return async (name: string, args: Record<string, unknown>) => {
     if (name === previewTool.name) return preview(args, allowed, core);
     return read(name, args);

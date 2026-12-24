@@ -4,7 +4,7 @@ import {workflow,agentIDL,coreIDL} from "../dist/tourWorkflow.js";
 import {IDL} from "@icp-sdk/core/candid";
 const values={code:"BC",days:"2",arrive:"1797800000",departure:"1797900000",
   adult:"2",child:"0",infant:"0",tz:"America/Vancouver"};
-function setup(){
+function setup(onClaim=()=>{}){
   let p;
   const calls=[];
   function encode(service,name,args){
@@ -20,6 +20,7 @@ function setup(){
     transitionTourV1:async(id,c,s)=>{
       encode(agentIDL,"transitionTourV1",[id,c,s]);
       if ("confirmAndClaim" in s && !("pending" in p.status)) return {err:"claimed"};
+      if ("confirmAndClaim" in s) onClaim();
       p={...p,status:{claimed:null}};
       return {ok:p};
     }
@@ -62,4 +63,45 @@ test("staff changes before first review cannot be overwritten",async()=>{
   await flow.propose({calendar:"682",draft:{operation:"edit",id:"3",values:{adult:"4"}}});
   row.driver={name:"New driver",phone:[]};
   await assert.rejects(flow.manage("review","1"));
+});
+
+test("summary change during claim blocks edit write",async()=>{
+ const {flow,row,calls}=setup(()=>{row.adult=9n});
+ await flow.propose({calendar:"682",draft:{operation:"edit",id:"3",values:{adult:"4"}}});
+ const {digest}=JSON.parse(await flow.manage("review","1"));
+ const result=JSON.parse(await flow.manage("approve","1",digest));
+ assert.equal(result.status,"stale_review");assert.equal(calls.length,0);
+});
+test("new route during claim blocks import write",async()=>{
+ const {flow,core,calls}=setup(()=>{core.getItineries=async()=>[{id:3n,day:1n,from:"A",to:"B",via:""}]});
+ await flow.propose({calendar:"682",draft:{operation:"import",id:"3",routes:[{day:1,from:"Vancouver",to:"Whistler"}]}});
+ const {digest}=JSON.parse(await flow.manage("review","1"));
+ const result=JSON.parse(await flow.manage("approve","1",digest));
+ assert.equal(result.status,"stale_review");assert.equal(calls.length,0);
+});
+
+test("accepted edit with matching read-back verifies",async()=>{
+ const {flow,row,core}=setup();
+ const write=core.editTour;
+ core.editTour=async(...args)=>{const result=await write(...args);row.adult=args[0].adult;return result;};
+ await flow.propose({calendar:"682",draft:{operation:"edit",id:"3",values:{adult:"4"}}});
+ const {digest}=JSON.parse(await flow.manage("review","1"));
+ const result=JSON.parse(await flow.manage("approve","1",digest));
+ assert.equal(result.status,"accepted");assert.equal(result.verification.status,"verified");
+});
+test("accepted edit without matching read-back reports mismatch",async()=>{
+ const {flow}=setup();
+ await flow.propose({calendar:"682",draft:{operation:"edit",id:"3",values:{adult:"4"}}});
+ const {digest}=JSON.parse(await flow.manage("review","1"));
+ const result=JSON.parse(await flow.manage("approve","1",digest));
+ assert.equal(result.status,"accepted");assert.equal(result.verification.status,"mismatch");assert.equal(result.retryAutomatically,false);
+});
+test("accepted import with unavailable read-back is unknown",async()=>{
+ const {flow,core}=setup();
+ const write=core.addMutiItineraries;
+ core.addMutiItineraries=async(...args)=>{const result=await write(...args);core.getItineries=async()=>{throw Error("Unavailable")};return result;};
+ await flow.propose({calendar:"682",draft:{operation:"import",id:"3",routes:[{day:1,from:"A",to:"B"}]}});
+ const {digest}=JSON.parse(await flow.manage("review","1"));
+ const result=JSON.parse(await flow.manage("approve","1",digest));
+ assert.equal(result.status,"accepted");assert.equal(result.verification.status,"unknown");assert.equal(result.retryAutomatically,false);
 });

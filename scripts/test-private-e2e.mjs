@@ -4,6 +4,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import assert from 'node:assert/strict';
+import {checkAgentTools,parseAgentSmokeArgs} from './check-agent-tools.mjs';
 const issuer='https://iceauth-test.vercel.app';
 const resource='https://icemcp-private.vercel.app/mcp/private';
 const redirect='http://127.0.0.1:8765/callback';
@@ -14,7 +15,10 @@ const revokeTest=process.argv.includes('--revoke');
 if(expiryTest&&revokeTest){console.error('Run expiry and revocation separately');process.exit(1)}
 const nat=v=>typeof v==='string'&&/^(0|[1-9][0-9]*)$/.test(v);
 const row=(v,id)=>{assert(v&&nat(v.id)&&v.calendar===calendar);if(id!==undefined)assert.equal(v.id,id);};
-if(!/^[1-9][0-9]{0,19}$/.test(calendar??'')){console.error('Usage: node scripts/test-private-e2e.mjs CALENDAR_ID');process.exit(1)}
+if(!/^[1-9][0-9]{0,19}$/.test(calendar??'')){console.error('Usage: node scripts/test-private-e2e.mjs CALENDAR_ID [--tour-id=EVENT_ID] [--draft-file=PATH] [--expiry|--revoke]');process.exit(1)}
+let agentOptions;
+try{agentOptions=parseAgentSmokeArgs(process.argv.slice(3))}
+catch{console.error('Invalid agent smoke options or draft file');process.exit(1)}
 const state=randomBytes(32).toString('base64url'), verifier=randomBytes(32).toString('base64url');
 const params=new URLSearchParams({client_id,redirect_uri:redirect,resource,response_type:'code',scope:'icevent.read',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'});
 let server,client, timer,stage='OAuth callback';
@@ -46,10 +50,8 @@ try{
  client=new Client({name:'icemcp-cli-test',version:'1.0.0'});
  await client.connect(new StreamableHTTPClientTransport(new URL(resource),{requestInit:{headers:{Authorization:'Bearer '+access_token}}}));
  console.log('PASS MCP initialize');
- stage='Tool discovery';
- const expected=['calendars','calendar_events','tour_v1','tours_v2','tour_v2','activities','appointments'].map(n=>'icevent_private_'+n).sort();
- assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),expected);
- console.log('PASS exactly seven tools');
+ stage='Agent tool smoke checks';
+ await checkAgentTools(client,{calendar,...agentOptions});
  const read=async(name,args)=>{
   stage=name;
   const r=await client.callTool({name:'icevent_private_'+name,arguments:name==='calendars'?args:{calendar,...args}});

@@ -37,6 +37,9 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     if (!cfg) return stop(404);
     if (req.headers.origin && req.headers.origin !== cfg.origin) return stop(403);
     const tours = cfg.dynamic && process.env.ICEVENT_TOUR_PROPOSALS === "true";
+    const writeCalendar=process.env.ICEVENT_EVENT_WRITE_CALENDAR;
+    const writeClient=process.env.ICEVENT_EVENT_WRITE_CLIENT_ID;
+    const eventWrite=cfg.remote&&process.env.ICEVENT_EVENT_WRITE_ENABLED==="true"&&typeof writeCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(writeCalendar)&&typeof writeClient==="string"&&!!writeClient.trim();
     const client = process.env.ICEVENT_BINDING_CLIENT;
     if (manage && (!cfg.dynamic || !client)) return stop(404);
     if (manage && req.method === "GET") {
@@ -53,7 +56,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
       if (req.method !== "GET") return stop(405);
       res.setHeader("Content-Type","application/json");
       res.end(JSON.stringify({resource: cfg.resource, authorization_servers: [cfg.issuer],
-        scopes_supported: tours ? [scope,"icevent.propose"] : [scope], bearer_methods_supported: ["header"]}));
+        scopes_supported: eventWrite ? [scope,"icevent.event.write"] : tours ? [scope,"icevent.propose"] : [scope], bearer_methods_supported: ["header"]}));
       return;
     }
     const deny = (code: number) => {
@@ -74,8 +77,12 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     try {
       if (cfg.remote) {
         const resources = payload.resources;
-        if (manage || payload.scope !== scope || typeof payload.grant_id !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.grant_id) || !Array.isArray(resources) || !resources.length || resources.length>100 || !resources.every(r=>typeof r==="string" && /^calendar:[1-9][0-9]{0,19}$/.test(r))) return stop(403);
-        reader = iceauthReader({issuer:cfg.issuer,key:cfg.serviceKey!,token,resources});
+        const permissions=String(payload.scope).split(" ");
+        const eligible=eventWrite&&payload.client_id===writeClient&&Array.isArray(resources)&&resources.includes("calendar:"+writeCalendar);
+        const allowEventWrite=eligible&&resources.length===1&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.event.write");
+        if (manage || (payload.scope !== scope&&!allowEventWrite) || typeof payload.grant_id !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.grant_id) || !Array.isArray(resources) || !resources.length || resources.length>100 || !resources.every(r=>typeof r==="string" && /^calendar:[1-9][0-9]{0,19}$/.test(r))) return stop(403);
+        const eventWriteChallenge=eligible?'Bearer resource_metadata="'+cfg.origin+metadataPath+'", scope="icevent.read icevent.event.write", error="insufficient_scope", error_description="Event write requires additional user consent"':undefined;
+        reader = iceauthReader({issuer:cfg.issuer,key:cfg.serviceKey!,token,resources,allowEventWrite,eventWriteCalendar:eligible?writeCalendar:undefined,eventWriteChallenge});
       } else if (cfg.dynamic) {
         const subject = payload.sub;
         const resources = payload.resources;

@@ -10,22 +10,22 @@ const read=name=>readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.
 const general=read('icevent'),tour=read('cantop-tour');
 const tools=[calendarDiscoveryTool,...privateTools,eventDetailTool];
 test('skills have matching portable metadata',()=>{
- for(const name of ['icevent','cantop-tour','icevent-audit','icevent-events']){
+ for(const name of ['icevent','cantop-tour','icevent-audit','icevent-events','icevent-components','icevent-finance']){
   const source=read(name);
   assert.match(source,new RegExp('^---\\nname: '+name+'\\ndescription: [^\\n]+\\n---\\n'));
  }
 });
-test('general skill references exactly the eight private data read tools',()=>{
+test('general skill references exactly the private data read tools',()=>{
  const names=[...new Set(general.match(/icevent_private_[a-z0-9_]+/g))].sort();
  assert.deepEqual(names,tools.map(t=>t.name).sort());
- assert.equal(tools.length,8);
+ assert.equal(tools.length,46);
 });
 test('documented data tool arguments match live schemas',()=>{
  for(const tool of privateTools){
   const row=general.split('\n').find(line=>line.startsWith('| '+tool.name+' |'));
   assert.ok(row,tool.name);
   assert.ok(tool.inputSchema.required.includes('calendar'));
-  const args=row.split('|')[2].match(/[a-zA-Z_]+/g).filter(word=>['start','end','page','id','cursor','limit'].includes(word));
+  const args=(row.split('|')[2].match(/[a-zA-Z_]+/g)??[]).filter(word=>['start','end','page','id','cursor','limit','status','type','finished','invoiceId','query','currency','lifecycle','paymentStatus','code','payeeCode','planKind','planId'].includes(word));
   assert.deepEqual([...new Set(args)].sort(),Object.keys(tool.inputSchema.properties).filter(k=>k!=='calendar').sort());
   assert.equal(tool.inputSchema.additionalProperties,false);
  }

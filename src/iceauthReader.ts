@@ -1,6 +1,6 @@
+import {validComponentArguments} from "./componentTools.js";
 import {eventArguments,eventDetailTool,isEventWriteTool} from './eventTools.js';
-import {componentTools,validComponentField} from "./componentTools.js";
-import {privateTools} from "./readDispatcher.js";
+import {validReadArguments} from "./readDispatcher.js";
 export const calendarDiscoveryTool = {
  name:"icevent_private_calendars",
  description:"List calendars explicitly authorized by the current grant. Read-only. Use returned nextCursor to continue, even if items is empty.",
@@ -14,8 +14,9 @@ export function iceauthReader({issuer,key,token,resources,allowEventWrite=false,
   const eventDetail=name===eventDetailTool.name, eventWrite=isEventWriteTool(name);
   if(eventWrite&&(!allowEventWrite||(eventWriteCalendar!==undefined&&args?.calendar!==eventWriteCalendar)))throw Error("Unavailable");
   if(eventDetail||eventWrite)eventArguments(name,args);
-  const schema=discovery?calendarDiscoveryTool.inputSchema:[...privateTools,...componentTools].find(t=>t.name===name)?.inputSchema;
-  if(!eventDetail&&!eventWrite&&(!schema||!args||typeof args!=="object"||Array.isArray(args)||schema.required.some(k=>!Object.hasOwn(args,k))||Object.entries(args).some(([k,v])=>!Object.hasOwn(schema.properties,k)||typeof v!=="string"||!(componentTools.some(t=>t.name===name)?validComponentField(name,k,v):/^(0|[1-9][0-9]{0,19})$/.test(v)))))throw Error("Unavailable");
+  if(!eventDetail&&!eventWrite&&(discovery?
+    (!args||typeof args!=="object"||Array.isArray(args)||Object.entries(args).some(([k,v])=>k!=="cursor"||typeof v!=="string"||!/^(0|[1-9][0-9]{0,2})$/.test(v))):
+    (!validReadArguments(name,args)&&!validComponentArguments(name,args))))throw Error("Unavailable");
   const {calendar,...input}=args;
   if(discovery? (input.cursor!==undefined&&!/^(0|[1-9][0-9]{0,2})$/.test(String(input.cursor))):!resources.includes("calendar:"+calendar))throw Error("Unavailable");
   let stage="fetch";

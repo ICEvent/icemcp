@@ -1,3 +1,4 @@
+import {extraFinanceDefinitions} from "./financeReads.js";
 import {componentTools} from "./componentTools.js";
 import {eventArguments,eventDetailTool,eventWriteTools,isEventWriteTool} from './eventTools.js';
 import { compareDraftTool, compareTourDraft } from "./tourDraftCompare.js";
@@ -48,6 +49,7 @@ export function toText(value: unknown): string {
   return JSON.stringify(serialize(value), null, 2);
 }
 
+const expandedFinanceTools = new Set(extraFinanceDefinitions.map(t=>"icevent_private_"+t[0]));
 const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_event", "icevent_get_registration_status"]);
 
 export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof privateReader>): Server {
@@ -57,7 +59,8 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   const eventWriteCalendar=remoteReadOnly&&reader&&"remoteEventWriteCalendar" in reader&&typeof reader.remoteEventWriteCalendar==="string"?reader.remoteEventWriteCalendar:undefined;
   const eventWriteChallenge=remoteReadOnly&&reader&&"remoteEventWriteChallenge" in reader&&typeof reader.remoteEventWriteChallenge==="string"?reader.remoteEventWriteChallenge:undefined;
   const discoverEventWrite=remoteEventWrite||!!(eventWriteCalendar&&eventWriteChallenge);
-  const remoteTools = new Set([...componentTools.map(t=>t.name),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
+  const compatibilityTools=componentTools.filter(t=>!privateTools.some(p=>p.name===t.name));
+  const remoteTools = new Set([...compatibilityTools.map(t=>t.name),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
   const server = new Server(
     {
       name: "icemcp",
@@ -74,7 +77,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [...componentTools,calendarDiscoveryTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
+      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,calendarDiscoveryTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -291,14 +294,14 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
           "Return current exchange rates used by the Defunds donation system.",
         inputSchema: { type: "object", properties: {} },
       },
-    ].filter(tool => (!publicOnly || publicTools.has(tool.name)) && (!remoteReadOnly || remoteTools.has(tool.name))),
+    ].filter(tool => (!publicOnly || publicTools.has(tool.name)) && (!remoteReadOnly || remoteTools.has(tool.name)) && (remoteReadOnly || !expandedFinanceTools.has(tool.name))),
   }));
 
   // ─── Tool call handler ─────────────────────────────────────────────────────
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    if ((!remoteReadOnly && componentTools.some(t=>t.name===name)) || (publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name)) || (!remoteReadOnly && name===calendarDiscoveryTool.name)) {
+    if ((!remoteReadOnly && expandedFinanceTools.has(name)) || (!remoteReadOnly && compatibilityTools.some(t=>t.name===name)) || (publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name)) || (!remoteReadOnly && name===calendarDiscoveryTool.name)) {
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;

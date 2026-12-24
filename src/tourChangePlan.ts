@@ -16,7 +16,7 @@ const nat=(v:unknown):v is bigint=>typeof v==="bigint"&&v>=0n;
 const seconds=(v:unknown):v is bigint=>nat(v)&&v<=MAX_DATE;
 const changeName="icevent_private_"+tourChangeOperation;
 export function tourChangeFieldPattern(operation:string,field:string):string|undefined{
- if(operation!==tourChangeOperation)return undefined;
+ if(operation!==tourChangeOperation&&operation!=="tour_transaction_preflight")return undefined;
  if(field==="expectedPlanFingerprint")return "^[a-f0-9]{64}$";
  if(countFields.includes(field as typeof countFields[number]))return "^(0|[1-9][0-9]{0,4}|100000)$";
  if(dateFields.includes(field as typeof dateFields[number]))return "^[1-9][0-9]{0,11}$";
@@ -24,7 +24,8 @@ export function tourChangeFieldPattern(operation:string,field:string):string|und
 }
 // General dispatcher first enforces strict properties and decimal-string types.
 export function validateTourChangeInput(name:string,a:Record<string,unknown>):boolean{
- if(name!==changeName)return true;
+ if(name!==changeName&&name!=="icevent_private_tour_transaction_preflight")return true;
+ if(name==="icevent_private_tour_transaction_preflight"&&!Object.hasOwn(a,"expectedPlanFingerprint"))return false;
  if(!fields.some(k=>Object.hasOwn(a,k)))return false;
  for(const k of countFields)if(Object.hasOwn(a,k)&&BigInt(a[k] as string)>MAX_COUNT)return false;
  for(const k of dateFields)if(Object.hasOwn(a,k)&&(BigInt(a[k] as string)===0n||BigInt(a[k] as string)>MAX_DATE))return false;

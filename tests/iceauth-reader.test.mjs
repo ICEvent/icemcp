@@ -84,3 +84,16 @@ test('change plan forwards strict scoped targets only to fixed read endpoint, ev
  for(const args of [{...a,calendar:'999'},{...a,snapshot:{}},{...a,adultDelta:'2'},{calendar:'682',id:'7'}])await assert.rejects(reader(name,args));
  assert.equal(calls,1);
 });
+
+test('transaction preflight is only forwarded to authenticated read endpoint even with write enabled',async()=>{
+ let calls=0;
+ const reader=iceauthReader({issuer,key,token,resources:['calendar:682'],allowEventWrite:true,fetcher:async(url,opts)=>{
+  calls++;assert.equal(url,issuer+'/internal/read');
+  assert.deepEqual(JSON.parse(opts.body),{calendar:'682',operation:'tour_transaction_preflight',input:{id:'7',adult:'12',expectedPlanFingerprint:'a'.repeat(64)}});
+  return Response.json({result:{status:'execution_blocked',executionAuthorized:false,journalPersisted:false}});
+ }});
+ const name='icevent_private_tour_transaction_preflight',a={calendar:'682',id:'7',adult:'12',expectedPlanFingerprint:'a'.repeat(64)};
+ assert.equal((await reader(name,a)).executionAuthorized,false);
+ for(const args of [{...a,calendar:'999'},{...a,approved:true},{calendar:'682',id:'7',adult:'12'}])await assert.rejects(reader(name,args));
+ await assert.rejects(reader('icevent_private_execute_tour_transaction',a));assert.equal(calls,1);
+});

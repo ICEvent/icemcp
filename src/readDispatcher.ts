@@ -7,6 +7,8 @@ import {tourAuditOperation,tourAuditDefinition,analyzeTourBusinessContext} from 
 export {tourAuditOperation} from "./tourBusinessAudit.js";
 import {tourChangeOperation,tourChangeDefinition,tourChangeFieldPattern,validateTourChangeInput,planTourChange} from "./tourChangePlan.js";
 export {tourChangeOperation} from "./tourChangePlan.js";
+import {tourTransactionOperation,tourTransactionDefinition,tourTransactionPreflight} from "./tourTransactionPreflight.js";
+export {tourTransactionOperation} from "./tourTransactionPreflight.js";
 export function createReadIdls(I: typeof IDL) {
 const n = I.Nat, t = I.Text, opt = I.Opt(n);
 const variant = (...keys: string[]) => I.Variant(Object.fromEntries(keys.map(k => [k, I.Null])));
@@ -140,6 +142,7 @@ const definitions = [
   tourContextDefinition,
   tourAuditDefinition,
   tourChangeDefinition,
+  tourTransactionDefinition,
 ];
   // New operations append to the existing array to retain legacy tool ordering.
 const pattern = "^(0|[1-9][0-9]{0,19})$";
@@ -191,11 +194,11 @@ export function readDispatcher(allowed: string[], core: Core, solutions: Solutio
   return async (name: string, args: Record<string, unknown>) => {
     if (!validReadArguments(name,args) || !allowed.includes(args.calendar)) throw Error("Invalid request");
     const operation=name.slice("icevent_private_".length);
-    if(operation===tourContextOperation||operation===tourAuditOperation||operation===tourChangeOperation){
+    if(operation===tourContextOperation||operation===tourAuditOperation||operation===tourChangeOperation||operation===tourTransactionOperation){
       if(!contextActors)throw Error("Unavailable");
       const calendar=BigInt(args.calendar),id=BigInt(args.id);
       const context=await tourBusinessContext(contextActors,calendar,id);
-      return operation===tourChangeOperation?planTourChange(context,calendar,id,args):operation===tourAuditOperation?analyzeTourBusinessContext(context,calendar,id):context;
+      return operation===tourTransactionOperation?tourTransactionPreflight(context,calendar,id,args):operation===tourChangeOperation?planTourChange(context,calendar,id,args):operation===tourAuditOperation?analyzeTourBusinessContext(context,calendar,id):context;
     }
     if(financeOperations.includes(operation as any)){if(!ledger)throw Error("Unavailable");return financeRead(ledger,operation,args as Record<string,string>);}
     const a = Object.fromEntries(Object.entries(args).filter(([k])=>!financeTextFields.has(k)).map(([k,v]) => [k, BigInt(v)]));

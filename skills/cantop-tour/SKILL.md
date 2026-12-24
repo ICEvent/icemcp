@@ -106,3 +106,22 @@ supplier, timezone, lifecycle and finance edits require separate reviewed workfl
   modify posted/issued records, shift existing routes, or make new bookings or
   communications. Show review actions only; ask for a separately authorized
   workflow if the user wants to execute anything.
+
+## Transaction preflight (Phase 11; read-only; execution blocked)
+
+After the user has reviewed the exact Tour Change Plan, use
+icevent_private_tour_transaction_preflight with the same calendar, id, absolute
+targets and required expectedPlanFingerprint from that plan. The server re-reads
+the context under V4 consent and native ACL. Show any stale/blocked/no-change
+status and all unsatisfied gates. A matching preview is only an observed match,
+not transaction approval, a durable journal entry, or precondition enforcement.
+
+The current Tour V1 editTour interface accepts a full summary without a verified
+native atomic expected-revision or idempotency parameter. The preflight therefore
+always denies execution: review dependencies, original source and user-specific
+approval later; do not use any other MCP or native write to bypass the gate.
+Do not invent a transaction ID or journal state. The internal journal foundation
+is not connected to this tool or to a production native writer. On ambiguous
+outcomes in a future supported workflow, stop, check the original native request
+receipt and read-back, retain verified steps, and require a new review before any
+recovery action. Never automatically retry or compensate.

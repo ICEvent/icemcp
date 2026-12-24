@@ -21,6 +21,7 @@ Use the connected ICEvent Private MCP server (https://icemcp-private.vercel.app/
 | icevent_private_tour_business_context | id |
 | icevent_private_tour_business_audit | id |
 | icevent_private_tour_change_plan | id, adult?, child?, infant?, arrive?, departure?, expectedPlanFingerprint? (at least one target) |
+| icevent_private_tour_transaction_preflight | id, expectedPlanFingerprint, adult?, child?, infant?, arrive?, departure? (at least one target) |
 | icevent_private_tours_v2 | cursor optional, limit optional 1–50 |
 | icevent_private_tour_v2 | id from V2 list |
 | icevent_private_activities | cursor optional, limit optional 1–50 |

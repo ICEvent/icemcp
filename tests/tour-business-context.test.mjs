@@ -313,3 +313,54 @@ test('change plan private remote-only: discovery and direct call both enforce bo
   finally{await client.close();await server.close();}
  }
 });
+
+const preflightTool='icevent_private_tour_transaction_preflight';
+const preflightRun=(targets,actors=base(),a=args)=>readDispatcher([String(c)],{},{},undefined,undefined,actors)(preflightTool,{...a,...targets});
+test('matching fresh plan is still execution-blocked by missing native CAS and transaction approval',async()=>{
+ const p=await changeRun({adult:'12'});
+ const r=await preflightRun({adult:'12',expectedPlanFingerprint:p.planFingerprint});
+ assert.equal(r.kind,'calendar_tour_v1_transaction_preflight');assert.equal(r.planFingerprint,p.planFingerprint);
+ assert.equal(r.fingerprintComparison,'matches_observed_fields_only');assert.equal(r.status,'execution_blocked');
+ assert.equal(r.readOnly,true);assert.equal(r.executionAuthorized,false);assert.equal(r.journalPersisted,false);
+ assert.equal(r.candidate.changes[0].delta,'2');assert.ok(r.manualReview.unassessed.some(x=>x.section==='assets'));
+ assert.equal(r.gates.find(x=>x.gate==='native_atomic_precondition_and_idempotency').status,'blocked');
+ assert.equal(r.gates.find(x=>x.gate==='durable_execution_journal').status,'not_connected');
+ assert.equal(r.gates.find(x=>x.gate==='transaction_specific_approval').status,'not_satisfied');
+ assert.equal(r.recoveryPolicy.retryAutomatically,false);assert.equal(r.recoveryPolicy.compensateAutomatically,false);
+ assert.equal(r.transactionId,undefined);assert.equal(r.manifest,undefined);assert.equal(r.nativePayload,undefined);
+});
+test('plan change, terminal state and no-op distinguish stale, blocked and no-change with no candidate',async()=>{
+ const p=await changeRun({adult:'12'});
+ const a=base();a.core.getTour=async()=>[root({adult:11n})];
+ const stale=await preflightRun({adult:'12',expectedPlanFingerprint:p.planFingerprint},a);
+ assert.equal(stale.status,'stale_review');assert.equal(stale.candidate,null);
+ const wrong=await preflightRun({adult:'13',expectedPlanFingerprint:p.planFingerprint});
+ assert.equal(wrong.status,'stale_review');assert.equal(wrong.executionAuthorized,false);assert.equal(wrong.candidate,null);
+ const terminal=base();terminal.core.getTour=async()=>[root({status:{finished:null}})];
+ const stopped=await preflightRun({adult:'12',expectedPlanFingerprint:p.planFingerprint},terminal);
+ assert.equal(stopped.status,'blocked');assert.equal(stopped.candidate,null);
+ const noop=await changeRun({adult:'10'});const unchanged=await preflightRun({adult:'10',expectedPlanFingerprint:noop.planFingerprint});
+ assert.equal(unchanged.status,'no_change');assert.equal(unchanged.candidate,null);assert.equal(unchanged.executionAuthorized,false);
+ const mismatchedNoop=await preflightRun({adult:'10',expectedPlanFingerprint:'a'.repeat(64)});assert.equal(mismatchedNoop.status,'stale_review');
+});
+test('preflight rejects missing exact targets/fingerprint, injected approvals and unauthorized calendar before reads',async()=>{
+ let calls=0;const a=base();a.core.getTour=async()=>{calls++;return [root()]};
+ for(const t of [{adult:'12'},{expectedPlanFingerprint:'a'.repeat(64)},{adult:'12',expectedPlanFingerprint:'x'.repeat(64)}, {adult:'12',expectedPlanFingerprint:'a'.repeat(64),approved:true},{adult:'12',expectedPlanFingerprint:'a'.repeat(64),manifest:{}},{adult:'12',expectedPlanFingerprint:'a'.repeat(64),requestId:'request'}]){
+  assert.equal(validReadArguments(preflightTool,{...args,...t}),false);await assert.rejects(preflightRun(t,a));
+ }
+ await assert.rejects(preflightRun({adult:'12',expectedPlanFingerprint:'a'.repeat(64)},a,{...args,calendar:'43'}));assert.equal(calls,0);
+ const b=base();b.ledger.findInvoicesV2=async()=>[invoice({planId:[{todoId:id}]})];
+ await assert.rejects(preflightRun({adult:'12',expectedPlanFingerprint:'a'.repeat(64)},b));
+});
+test('preflight private remote-only, read-only, no workflow execution tool discovered',async()=>{
+ for(const [pub,remote] of [[true,true],[false,false],[false,true]]){
+  let calls=0;const reader=Object.assign(async()=>{calls++;return {executionAuthorized:false}},remote?{remoteReadOnly:true}:{});
+  const server=createMcpServer(pub,reader),client=new Client({name:'preflight-test',version:'1'}),[a,b]=InMemoryTransport.createLinkedPair();
+  try{await server.connect(a);await client.connect(b);const tools=(await client.listTools()).tools,listed=tools.find(t=>t.name===preflightTool);
+   assert.equal(!!listed,!pub&&remote);if(listed){assert.equal(listed.annotations.readOnlyHint,true);assert.ok(listed.inputSchema.required.includes('expectedPlanFingerprint'));}
+   assert.ok(!tools.some(t=>/^icevent_private_(execute|approve|claim)_tour_transaction/.test(t.name)));
+   assert.equal(!!(await client.callTool({name:preflightTool,arguments:{...args,adult:'12',expectedPlanFingerprint:'a'.repeat(64)}})).isError,pub||!remote);
+   assert.equal(calls,!pub&&remote?1:0);}
+  finally{await client.close();await server.close();}
+ }
+});

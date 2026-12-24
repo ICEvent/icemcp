@@ -131,3 +131,15 @@ recovery action. Never automatically retry or compensate.
 Use icevent_private_tour_business_context_v2 with calendar and V2 id. It contains native departures, itinerary items, recorded booking bindings and seat states, staff assignments, resource reservations and declared commerce links when authorized. Follow partial sections with icevent_private_tour_occurrences_v2, icevent_private_tour_bookings_v2 (exact occurrenceId), icevent_private_tour_assignments_v2, icevent_private_tour_resource_reservations_v2, or icevent_private_tour_commerce_links_v2 (exact itemId). Do not infer linked finance or document details from numbers, names, or date matches. Context may separately resolve exact referenced same-Calendar suppliers, invoices and payments; this confirms record identity and scope only, not correctness of the relationship or settlement. Voucher, expense and document relationships are not resolved. Separate Unix seconds (occurrence/reservation windows) from nanoseconds (staff validity and update timestamps). Treat missing/incomplete/denied sections as unknown, not absent. Reconnect under V5 read consent if needed; never bypass native ACL.
 
 Use icevent_private_tour_revision_v2 to read native Tour revision when authorized. It does not version itinerary or other child resources. icevent_private_tour_mutation_receipt_v2 accepts only the actual 64-character lowercase hexadecimal operationId from an earlier native operation under the same caller; no receipt is not proof of failure. No native write or transaction approval is exposed here. V1 preview and preflight remain explicitly V1-only; do not send V2 IDs there.
+
+## Tour V2 count-change pilot (Phase 14A, not available as a tool)
+
+For a requested V2 passenger-number change, use the existing authorized
+V2 revision and business context reads to explain the requested absolute
+adult/child/infant targets and dependency uncertainty. Native pilot design
+is restricted to draft Tours without any canonical departure, including
+cancelled departures. A bounded or denied scan is not proof there are no
+departures. A displayed review is not permission to write. Do not call V1
+preflight, common Event CRUD, native mutations, or invent approval/receipt
+IDs. The internal ICEAuth count-review module is not exposed through MCP;
+no execution, persisted journal or approval is available in this phase.

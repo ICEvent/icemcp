@@ -154,3 +154,14 @@ or execute it. No new MCP tool, approval endpoint, consent or write scope
 has been exposed. Existing OAuth consent is not transaction approval.
 Continue to show read-only previews and require a separately authorized
 workflow. Never infer successful execution from an approved journal record.
+
+## Native conditional execution pilot (Phase 14C, isolated only)
+
+The ICEAuth internal isolated executor uses an encrypted immutable review,
+durable claim, exact native conditional count mutation, and receipt/readback
+verification. Tests simulate the actor and persistent store. It is not an
+MCP tool or production writer. Do not tell users that approving a preview
+executes a native mutation, or that an uncertain/missing receipt authorizes
+a retry. Do not use other write tools to bypass the closed gate. Live
+authenticated browser approval, real store/Canister isolation tests and
+explicit rollout authorization remain necessary.

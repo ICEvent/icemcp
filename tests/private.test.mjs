@@ -42,7 +42,7 @@ test("reject unscoped inputs and mismatched backend records before itinerary loo
 test("MCP isolation and sanitized errors", async () => {
   let calls = 0;
   const fail = async () => { calls++; throw Error("secret"); };
-  for (const [pub,reader,count] of [[true,fail,0],[false,undefined,0],[false,fail,privateTools.length-extraFinanceDefinitions.length+2]]) {
+  for (const [pub,reader,count] of [[true,fail,0],[false,undefined,0],[false,fail,privateTools.length-extraFinanceDefinitions.length-1+2]]) {
     const [clientTransport,serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({name:"test",version:"1"});
     await createMcpServer(pub,reader).connect(serverTransport);

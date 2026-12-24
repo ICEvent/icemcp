@@ -1,6 +1,8 @@
 import type { IDL } from "@icp-sdk/core/candid";
 import {extraFinanceDefinitions,financeOperations,financeIdls,financeRead,financeFieldPattern,financeTextFields,validateFinanceInput} from "./financeReads.js";
 export {financeOperations} from "./financeReads.js";
+import {tourContextOperation,tourContextDefinition,tourContextIdls,tourBusinessContext,type TourContextActors} from "./tourBusinessContext.js";
+export {tourContextOperation} from "./tourBusinessContext.js";
 export function createReadIdls(I: typeof IDL) {
 const n = I.Nat, t = I.Text, opt = I.Opt(n);
 const variant = (...keys: string[]) => I.Variant(Object.fromEntries(keys.map(k => [k, I.Null])));
@@ -88,7 +90,7 @@ const ledgerIDL = () => I.Service({
 const comto = I.Variant({calendar:n,event:n,todo:n,note:n,other:t,user:t});
 const comment = I.Record({timestamp:I.Int,user:t,comto,comment:t});
 const ramIDL = () => I.Service({getComments:query([comto,n],I.Vec(comment))});
-return {coreIDL,solutionsIDL,ledgerIDL,ramIDL};
+return {coreIDL,solutionsIDL,ledgerIDL,ramIDL,...tourContextIdls(I)};
 }
 
 const definitions = [
@@ -131,6 +133,7 @@ const definitions = [
   ["contract", "Read legacy contract detail, cost, currency, party names and payment terms; excludes signatures and party contact details.", "id", ""],
   ["appointment_booking_settings", "Read legacy appointment calendar booking configuration (timezone, hours, slot length). Combine with occupied intervals for preliminary review only; not proof of availability.", "", ""],
   ...extraFinanceDefinitions,
+  tourContextDefinition,
 ];
   // New operations append to the existing array to retain legacy tool ordering.
 const pattern = "^(0|[1-9][0-9]{0,19})$";
@@ -178,10 +181,11 @@ export function validReadArguments(name: string, args: unknown): args is Record<
 
 // Only fixed, source-verified methods below are called. Never dispatch an arbitrary method supplied by a client.
 type ComponentActor = Record<string, (...args: any[]) => Promise<any>>;
-export function readDispatcher(allowed: string[], core: Core, solutions: Solutions, ledger?: ComponentActor, ram?: ComponentActor) {
+export function readDispatcher(allowed: string[], core: Core, solutions: Solutions, ledger?: ComponentActor, ram?: ComponentActor, contextActors?:TourContextActors) {
   return async (name: string, args: Record<string, unknown>) => {
     if (!validReadArguments(name,args) || !allowed.includes(args.calendar)) throw Error("Invalid request");
     const operation=name.slice("icevent_private_".length);
+    if(operation===tourContextOperation){if(!contextActors)throw Error("Unavailable");return tourBusinessContext(contextActors,BigInt(args.calendar),BigInt(args.id));}
     if(financeOperations.includes(operation as any)){if(!ledger)throw Error("Unavailable");return financeRead(ledger,operation,args as Record<string,string>);}
     const a = Object.fromEntries(Object.entries(args).filter(([k])=>!financeTextFields.has(k)).map(([k,v]) => [k, BigInt(v)]));
     const { calendar, id, start, end, page = 0n, limit = 20n } = a;

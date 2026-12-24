@@ -1,3 +1,8 @@
+import {tourV2Operations} from "./tourV2Reads.js";
+import {tourTransactionOperation} from "./tourTransactionPreflight.js";
+import {tourChangeOperation} from "./tourChangePlan.js";
+import {tourAuditOperation} from "./tourBusinessAudit.js";
+import {tourContextOperation} from "./tourBusinessContext.js";
 import {extraFinanceDefinitions} from "./financeReads.js";
 import {componentTools} from "./componentTools.js";
 import {eventArguments,eventDetailTool,eventWriteTools,isEventWriteTool} from './eventTools.js';
@@ -49,7 +54,7 @@ export function toText(value: unknown): string {
   return JSON.stringify(serialize(value), null, 2);
 }
 
-const expandedFinanceTools = new Set(extraFinanceDefinitions.map(t=>"icevent_private_"+t[0]));
+const remoteOnlyReads = new Set([...tourV2Operations.map(op=>"icevent_private_"+op),...extraFinanceDefinitions.map(t=>"icevent_private_"+t[0]),"icevent_private_"+tourContextOperation,"icevent_private_"+tourAuditOperation,"icevent_private_"+tourChangeOperation,"icevent_private_"+tourTransactionOperation]);
 const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_event", "icevent_get_registration_status"]);
 
 export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof privateReader>): Server {
@@ -294,14 +299,14 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
           "Return current exchange rates used by the Defunds donation system.",
         inputSchema: { type: "object", properties: {} },
       },
-    ].filter(tool => (!publicOnly || publicTools.has(tool.name)) && (!remoteReadOnly || remoteTools.has(tool.name)) && (remoteReadOnly || !expandedFinanceTools.has(tool.name))),
+    ].filter(tool => (!publicOnly || publicTools.has(tool.name)) && (!remoteReadOnly || remoteTools.has(tool.name)) && (remoteReadOnly || !remoteOnlyReads.has(tool.name))),
   }));
 
   // ─── Tool call handler ─────────────────────────────────────────────────────
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    if ((!remoteReadOnly && expandedFinanceTools.has(name)) || (!remoteReadOnly && compatibilityTools.some(t=>t.name===name)) || (publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name)) || (!remoteReadOnly && name===calendarDiscoveryTool.name)) {
+    if ((!remoteReadOnly && remoteOnlyReads.has(name)) || (!remoteReadOnly && compatibilityTools.some(t=>t.name===name)) || (publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name)) || (!remoteReadOnly && name===calendarDiscoveryTool.name)) {
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;

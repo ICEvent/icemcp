@@ -39,7 +39,7 @@ export function validateFinanceInput(operation:string,a:Record<string,unknown>) 
   if(a.start!==undefined&&a.end!==undefined&&(BigInt(a.start as string)>MAX_DATE||BigInt(a.end as string)>MAX_DATE+1n))return false;
   return true;
 }
-export function financeIdls(I:typeof IDL) {
+export function financeIdls(I:typeof IDL,linkedProjection=false) {
   const n=I.Nat,t=I.Text,opt=I.Opt(n), variant=(keys:string[])=>I.Variant(Object.fromEntries(keys.map(k=>[k,I.Null])));
   const money=I.Record({amount:n,decimals:I.Nat8,currency:t});
   const plan=I.Variant({eventId:n,todoId:n});
@@ -53,11 +53,11 @@ export function financeIdls(I:typeof IDL) {
   const legacySummary=I.Record({id:t,calendar:n,amount:I.Float64,cost:I.Float64,currency:t,tax:I.Record({amount:I.Float64})});
   const legacy=I.Record({id:t,calendar:n,idate:n,duetime:n,from:contact,to:contact,items:I.Vec(I.Record({desc:t,quantity:I.Nat32,price:I.Float64,itype:variant(["income","cost"])})),note:t,status:variant(["new","paid","confirmed","canceled"]),discount:I.Float64,adjust:I.Float64,amount:I.Float64,cost:I.Float64,tax:legacyTax,paymentterms:I.Vec(term),currency:t});
   const invoiceFields={id:t,calendarId:n,invoiceDate:n,dueAt:opt,subtotal:I.Opt(money),tax:I.Opt(money),total:I.Opt(money),lifecycle:variant(invoiceLifecycle),paymentStatus:variant(invoiceStatus),note:t};
-  const invoiceSummary=I.Record({...invoiceFields,legacyInvoice:I.Opt(legacySummary)});
+  const invoiceSummary=I.Record({...invoiceFields,legacyInvoice:I.Opt(legacySummary),...(linkedProjection?{planId:I.Opt(plan)}:{})});
   const invoiceDetail=I.Record({...invoiceFields,planId:I.Opt(plan),issuer:contact,recipient:contact,paymentTerms:I.Vec(term),items:I.Vec(item),adjustment:I.Opt(I.Variant({add:money,subtract:money})),paymentIds:I.Vec(n),issuedAt:I.Opt(I.Int),paidAt:I.Opt(I.Int),updatedAt:I.Int,legacyInvoice:I.Opt(legacy)});
   const expenseLegacy=I.Record({amount:I.Float64,tax:I.Float64,total:I.Float64});
   const expenseFields={id:n,calendarId:n,effectiveAt:n,code:I.Opt(t),subtotal:I.Opt(money),tax:I.Opt(money),total:I.Opt(money),lifecycle:variant(expenseLifecycle),paymentStatus:variant(expenseStatus),note:t,legacyAccounting:I.Opt(expenseLegacy)};
-  const expenseSummary=I.Record(expenseFields);
+  const expenseSummary=I.Record({...expenseFields,...(linkedProjection?{planId:I.Opt(plan)}:{})});
   const expenseContact=I.Record({code:t,name:t,contact:t,phone:t,email:t,address:t,city:t,province:t,country:t,postcode:t});
   const method=variant(["cash","creditcard","cheque","etransfer","crypto"]);
   const expenseDetail=I.Record({...expenseFields,planId:I.Opt(plan),payer:expenseContact,payee:expenseContact,paymentMethod:I.Opt(method),updatedAt:I.Int});

@@ -165,3 +165,12 @@ executes a native mutation, or that an uncertain/missing receipt authorizes
 a retry. Do not use other write tools to bypass the closed gate. Live
 authenticated browser approval, real store/Canister isolation tests and
 explicit rollout authorization remain necessary.
+
+## Local integration verification (Phase 14D)
+
+The ICEAuth disposable local test harness targets an owner-only fixture
+around the exact canonical V2 Store with a local identity verifier and
+real Redis AOF. It is not an exposed MCP capability. Do not describe local
+fixture verification as actual production ACL, Internet Identity human
+approval, or production transaction availability. Existing public/private
+MCP scopes and tools are unchanged.

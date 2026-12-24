@@ -71,3 +71,16 @@ test('existing named Calendar todo and role tools retain original argument forma
  await assert.rejects(reader('icevent_private_calendar_todos',{calendar:'682',status:'1'}));
  assert.deepEqual(seen,[{calendar:'682',operation:'calendar_todos',input:{status:'progress',type:'issue',page:'0'}},{calendar:'682',operation:'calendar_role',input:{}}]);
 });
+
+test('change plan forwards strict scoped targets only to fixed read endpoint, even with event writes enabled',async()=>{
+ let calls=0;
+ const reader=iceauthReader({issuer,key,token,resources:['calendar:682'],allowEventWrite:true,fetcher:async(url,opts)=>{
+  calls++;assert.equal(url,issuer+'/internal/read');assert.equal(opts.redirect,'error');
+  assert.deepEqual(JSON.parse(opts.body),{calendar:'682',operation:'tour_change_plan',input:{id:'7',adult:'12',expectedPlanFingerprint:'a'.repeat(64)}});
+  return Response.json({result:{status:'review_required',executionAuthorized:false}});
+ }});
+ const name='icevent_private_tour_change_plan',a={calendar:'682',id:'7',adult:'12',expectedPlanFingerprint:'a'.repeat(64)};
+ assert.deepEqual(await reader(name,a),{status:'review_required',executionAuthorized:false});
+ for(const args of [{...a,calendar:'999'},{...a,snapshot:{}},{...a,adultDelta:'2'},{calendar:'682',id:'7'}])await assert.rejects(reader(name,args));
+ assert.equal(calls,1);
+});

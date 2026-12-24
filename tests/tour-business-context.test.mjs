@@ -192,3 +192,124 @@ test('audit is private remote-only and rejects direct legacy or public calls',as
   finally{await client.close();await server.close();}
  }
 });
+
+const changeTool='icevent_private_tour_change_plan';
+const changeRun=(targets,actors=base(),a=args)=>readDispatcher([String(c)],{},{},undefined,undefined,actors)(changeTool,{...a,...targets});
+const impact=(r,rule)=>r.impacts.find(f=>f.rule===rule);
+test('change plan shows explicit before/after and preserves unspecified values without touching business records',async()=>{
+ const r=await changeRun({adult:'12'});
+ assert.equal(r.planKind,'calendar_tour_v1_change_plan');assert.equal(r.status,'review_required');
+ assert.equal(r.readOnly,true);assert.equal(r.executionAuthorized,false);assert.equal(r.requiresHumanReview,true);
+ assert.deepEqual(r.changes,[{field:'adult',before:'10',after:'12',delta:'2'}]);
+ assert.deepEqual(r.travellers,{before:'12',proposed:'14',delta:'2'});
+ assert.equal(r.proposed.child,'2');assert.equal(r.proposed.infant,'0');assert.equal(r.proposed.arrive,String(stamp));
+ assert.equal(impact(r,'proposed_nominal_room_capacity_review').evidence[0].proposed,'14');
+ assert.ok(impact(r,'proposed_meal_coverage_review'));assert.ok(impact(r,'linked_reservation_review'));
+ assert.ok(impact(r,'linked_assignment_review'));assert.ok(impact(r,'linked_record_review_contracts'));
+ assert.ok(impact(r,'linked_financial_review_invoices'));assert.ok(impact(r,'linked_financial_review_expenses'));assert.ok(impact(r,'financial_impact_amount_unknown'));
+ assert.ok(impact(r,'coverage_assets'));assert.ok(impact(r,'coverage_originalFiles'));
+ assert.ok(impact(r,'linked_document_review'));assert.match(r.planFingerprint,/^[a-f0-9]{64}$/);
+ assert.equal(impact(r,'visible_day_outside_proposed_range'),undefined);
+});
+test('count change includes infant and explicit zero; identical target is no-change, not an execution',async()=>{
+ const r=await changeRun({adult:'0',child:'0',infant:'1'});
+ assert.deepEqual(r.travellers,{before:'12',proposed:'1',delta:'-11'});
+ assert.equal(r.changes.length,3);assert.equal(impact(r,'zero_proposed_travellers'),undefined);
+ const z=await changeRun({adult:'0',child:'0',infant:'0'});assert.ok(impact(z,'zero_proposed_travellers'));
+ const noop=await changeRun({adult:'10'});
+ assert.equal(noop.status,'no_change');assert.deepEqual(noop.changes,[]);assert.deepEqual(noop.impacts,[]);assert.equal(noop.executionAuthorized,false);
+});
+test('date shift finds verified visible day outside target and proposed dates missing, never moves records',async()=>{
+ const r=await changeRun({arrive:String(stamp+86400n),departure:String(stamp+2n*86400n)});
+ assert.equal(r.dates.proposed.arrival,'2026-12-25');assert.equal(r.dates.proposed.departure,'2026-12-26');
+ assert.equal(r.dates.proposed.inclusiveDays,2);assert.equal(r.dates.localDateRangeChanged,true);
+ assert.equal(impact(r,'visible_day_outside_proposed_range').level,'conflict');
+ assert.deepEqual(impact(r,'proposed_date_without_visible_row').evidence.map(x=>x.localDate),['2026-12-25','2026-12-26']);
+ assert.ok(impact(r,'configured_service_timing_review_hotel'));assert.ok(impact(r,'linked_interval_outside_proposed_contracts'));
+ assert.ok(impact(r,'linked_time_unassessed_reservations'));assert.equal(impact(r,'proposed_meal_coverage_review'),undefined);
+ const time=await changeRun({arrive:String(stamp+3600n)});
+ assert.equal(time.dates.localDateRangeChanged,false);assert.equal(impact(time,'visible_day_outside_proposed_range'),undefined);
+ assert.equal(impact(time,'proposed_date_without_visible_row'),undefined);assert.ok(impact(time,'itinerary_timing_review'));
+});
+test('DST uses local calendar dates, incomplete/unverified itinerary never establishes missing dates',async()=>{
+ const a=base(),dates=['2026-03-07T20:00:00Z','2026-03-08T19:00:00Z','2026-03-09T19:00:00Z'].map(d=>BigInt(Date.parse(d)/1000));
+ a.core.getTour=async()=>[root({arrive:dates[0],departure:dates[1],days:2n})];
+ a.core.getItineries=async()=>[day({day:dates[0]}),day({day:1n})];
+ const r=await changeRun({departure:String(dates[2])},a);
+ assert.equal(r.dates.proposed.inclusiveDays,3);assert.ok(impact(r,'declared_days_recheck'));
+ assert.ok(impact(r,'itinerary_day_mapping_unknown'));assert.ok(impact(r,'proposed_date_coverage_unknown'));
+ assert.equal(impact(r,'proposed_date_without_visible_row'),undefined);
+ a.core.getItineries=async()=>{throw Error('secret')};
+ const p=await changeRun({departure:String(dates[2])},a);
+ assert.equal(p.coverage.sections.find(s=>s.section==='itinerary').visibleRows,null);
+ assert.ok(impact(p,'proposed_date_coverage_unknown'));assert.ok(impact(p,'coverage_itinerary'));
+});
+test('linked active children remain reviewable even with terminal requirement; partial children stay unknown',async()=>{
+ const a=base();
+ a.solutions.getRequirementsBySourceDetail=async()=>page([req({status:{fulfilled:null}})]);
+ a.solutions.getRequirementDetail=async()=>[req({status:{fulfilled:null}})];
+ a.solutions.getRequirementReservationsDetail=async()=>page([reservation],[12n]);
+ const r=await changeRun({adult:'12'},a);
+ assert.equal(impact(r,'linked_requirement_review'),undefined);
+ assert.ok(impact(r,'linked_reservation_review'));assert.ok(impact(r,'linked_assignment_review'));
+ assert.ok(impact(r,'linked_child_coverage_reservations'));assert.ok(impact(r,'coverage_requirements'));
+});
+test('invalid effective dates and terminal/background-invalid tours block instead of suggesting operations',async()=>{
+ const invalid=await changeRun({arrive:String(stamp+2n*86400n)});
+ assert.equal(invalid.status,'blocked');assert.ok(invalid.blockedReasons.includes('proposed_dates_invalid'));assert.equal(invalid.impacts.length,0);
+ const long=await changeRun({departure:String(stamp+367n*86400n)});
+ assert.equal(long.status,'blocked');assert.ok(long.blockedReasons.includes('proposed_date_span_exceeds_366_days'));
+ for(const status of [{finished:null},{canceled:null}]){
+  const a=base();a.core.getTour=async()=>[root({status})];const r=await changeRun({adult:'12'},a);
+  assert.equal(r.status,'blocked');assert.ok(r.blockedReasons.includes('terminal_tour_requires_separate_reconciliation'));assert.equal(r.impacts.length,0);
+ }
+ const a=base();a.core.getTour=async()=>[root({tz:'invalid'})];
+ const r=await changeRun({adult:'12'},a);assert.equal(r.status,'blocked');assert.ok(r.blockedReasons.includes('current_summary_not_validated'));
+});
+test('plan fingerprint verifies exact observed data and targets, reports changed baseline without granting permission',async()=>{
+ const p=await changeRun({adult:'12'});
+ const same=await changeRun({adult:'12',expectedPlanFingerprint:p.planFingerprint});
+ assert.equal(same.planFingerprint,p.planFingerprint);assert.equal(same.fingerprintComparison,'matches_observed_fields_only');
+ assert.equal(same.status,'review_required');assert.equal(same.executionAuthorized,false);
+ const a=base();a.ledger.findInvoicesV2=async(_,__,p)=>p===1n?[invoice({paymentStatus:{paid:null}})]:[];
+ const stale=await changeRun({adult:'12',expectedPlanFingerprint:p.planFingerprint},a);
+ assert.equal(stale.status,'stale_review');assert.equal(stale.fingerprintComparison,'baseline_or_request_changed');
+ assert.notEqual(stale.planFingerprint,p.planFingerprint);
+ const different=await changeRun({adult:'13',expectedPlanFingerprint:p.planFingerprint});
+ assert.equal(different.status,'stale_review');assert.equal(different.executionAuthorized,false);
+ const rootChanged=base();rootChanged.core.getTour=async()=>[root({adult:11n})];
+ const changed=await changeRun({adult:'12',expectedPlanFingerprint:p.planFingerprint},rootChanged);
+ assert.equal(changed.status,'stale_review');assert.equal(changed.changes[0].delta,'1');
+});
+test('strict plan input rejects absent targets, relative or injected changes, out-of-range values and unauthorized scope before any read',async()=>{
+ const a=base();let calls=0;a.core.getTour=async()=>{calls++;return [root()]};
+ for(const t of [{},{expectedPlanFingerprint:'a'.repeat(64)},{adultDelta:'2'},{adult:12},{adult:'-1'},{adult:'100001'},{adult:'01'},
+  {adult:'12',snapshot:{}},{adult:'12',actor:'actor'},{adult:'12',tz:'America/Toronto'},{adult:'12',status:'confirmed'},
+  {adult:'12',expectedPlanFingerprint:'x'.repeat(64)},{arrive:'0'},{departure:'253402300800'},{arrive:'2',departure:'1'}]){
+  assert.equal(validReadArguments(changeTool,{...args,...t}),false,JSON.stringify(t));
+  await assert.rejects(changeRun(t,a));
+ }
+ await assert.rejects(changeRun({adult:'12'},a,{...args,calendar:'43'}));
+ await assert.rejects(changeRun({adult:'12'},a,{...args,id:'0'}));assert.equal(calls,0);
+ const b=base();b.solutions.getRequirementReservationsDetail=async()=>page([{...reservation,calendar:43n}]);
+ await assert.rejects(changeRun({adult:'12'},b));
+ const changed=base();let n=0;changed.core.getTour=async()=>[root({child:++n===1?2n:3n})];await assert.rejects(changeRun({adult:'12'},changed));
+});
+test('plan caps evidence while retaining occurrence counts and omits new financial amounts',async()=>{
+ const a=base();a.core.getTour=async()=>[root({departure:stamp+5n*86400n,days:6n})];
+ a.core.getItineries=async()=>Array.from({length:6},(_,i)=>day({day:stamp+BigInt(i)*86400n,lunch:m}));
+ const r=await changeRun({adult:'12'},a),f=impact(r,'configured_service_quantity_review_meals');
+ assert.equal(f.occurrences,18);assert.equal(f.evidence.length,16);assert.equal(f.evidenceTruncated,true);
+ assert.equal(r.newTotal,undefined);assert.ok(!JSON.stringify(r,(_,v)=>typeof v==='bigint'?String(v):v).includes('9007199254740993'));
+});
+test('change plan private remote-only: discovery and direct call both enforce boundary',async()=>{
+ for(const [pub,remote] of [[true,true],[false,false],[false,true]]){
+  let calls=0;const reader=Object.assign(async()=>{calls++;return {ok:true}},remote?{remoteReadOnly:true}:{});
+  const server=createMcpServer(pub,reader),client=new Client({name:'change-test',version:'1'}),[a,b]=InMemoryTransport.createLinkedPair();
+  try{await server.connect(a);await client.connect(b);const listed=(await client.listTools()).tools.find(t=>t.name===changeTool);
+   assert.equal(!!listed,!pub&&remote);if(listed)assert.equal(listed.annotations.readOnlyHint,true);
+   assert.equal(!!(await client.callTool({name:changeTool,arguments:{...args,adult:'12'}})).isError,pub||!remote);
+   assert.equal(calls,!pub&&remote?1:0);}
+  finally{await client.close();await server.close();}
+ }
+});

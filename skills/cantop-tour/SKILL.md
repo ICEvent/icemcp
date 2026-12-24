@@ -69,3 +69,40 @@ After discovering the authorized calendar and selecting the exact V1 event ID, u
 - Finance reports distinguish formal linked issued invoices and posted expenses from drafts/voids. Amount groups use exact minor units by currency/scale and are omitted if visibility is partial or canonical totals are missing. Recorded payment statuses do not establish amounts paid, outstanding balances, profit, overdue status or settlement.
 - An attachment reference is not proof of a verified original document. Unavailable, incomplete, unsupported and unlinked records are not evidence of absence. Do not use an audit report as approval or proof of readiness to execute; re-read immediately before an authorized later action.
 - Findings are suggested review actions only. No Todo is created, and no supplier, financial or reservation record is edited or sent.
+
+## Tour V1 Change Plan (read-only; no execution)
+
+After selecting the exact authorized Calendar Tour V1 event ID, call
+icevent_private_tour_change_plan with calendar, id and at least one explicit
+absolute target: adult, child, infant (decimal strings from 0 to 100000), arrive,
+departure (positive Unix seconds in the existing tour timezone, not date-only
+guesses). Omitted fields remain unchanged, and existing timezone is preserved.
+Ask which passenger category when a request such as "add two passengers" is
+ambiguous. For a relative change read the latest context first, compute the
+explicit absolute target from the known category, and verify that the returned
+before/after and delta still match the user's intent; if they do not, obtain a
+fresh review. Do not assume an omitted count means zero. For dates, resolve
+ambiguous local time, DST, exact arrival/departure times, and target convention
+before sending Unix timestamps; do not guess or move the existing itinerary.
+Only counts and timing targets are supported by this plan. Route, staff,
+supplier, timezone, lifecycle and finance edits require separate reviewed workflows.
+
+- Show both stored and proposed values, actual field changes, passenger delta,
+  inclusive local dates and observed impact evidence. A nominal capacity gap,
+  optional service, linked contract or finance record is a review indicator,
+  not proof of changed requirements, confirmed availability or monetary impact.
+- Distinguish blocked, stale_review, no_change and review_required. A cancelled
+  or finished tour or invalid baseline/target is blocked. Visible days outside
+  the proposed date range are conflicts for review, not deletion instructions.
+  An incomplete native date scan cannot establish gaps. Present all unknown
+  coverage and relevant evidence (samples may be truncated).
+- The planFingerprint is an advisory digest of the exact request and server-read
+  context. Before relying on a previous preview, request the same targets again
+  with expectedPlanFingerprint set to the earlier digest. If it differs, stop
+  using the old plan and show the fresh preview. A match only covers observed
+  context, not an atomic snapshot, future freshness, hidden changes or approval.
+- No implied approval, no generic write or auto-execution. Do not send a plan or
+  fingerprint as a write payload, create tasks, recalculate financial amounts,
+  modify posted/issued records, shift existing routes, or make new bookings or
+  communications. Show review actions only; ask for a separately authorized
+  workflow if the user wants to execute anything.

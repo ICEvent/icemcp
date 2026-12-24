@@ -5,6 +5,8 @@ import {tourContextOperation,tourContextDefinition,tourContextIdls,tourBusinessC
 export {tourContextOperation} from "./tourBusinessContext.js";
 import {tourAuditOperation,tourAuditDefinition,analyzeTourBusinessContext} from "./tourBusinessAudit.js";
 export {tourAuditOperation} from "./tourBusinessAudit.js";
+import {tourChangeOperation,tourChangeDefinition,tourChangeFieldPattern,validateTourChangeInput,planTourChange} from "./tourChangePlan.js";
+export {tourChangeOperation} from "./tourChangePlan.js";
 export function createReadIdls(I: typeof IDL) {
 const n = I.Nat, t = I.Text, opt = I.Opt(n);
 const variant = (...keys: string[]) => I.Variant(Object.fromEntries(keys.map(k => [k, I.Null])));
@@ -137,6 +139,7 @@ const definitions = [
   ...extraFinanceDefinitions,
   tourContextDefinition,
   tourAuditDefinition,
+  tourChangeDefinition,
 ];
   // New operations append to the existing array to retain legacy tool ordering.
 const pattern = "^(0|[1-9][0-9]{0,19})$";
@@ -147,7 +150,7 @@ export const privateTools = definitions.map(([key, description, fields, optional
     type: "object" as const, additionalProperties: false,
     required: ["calendar", ...fields.split(" ").filter(Boolean)],
     properties: Object.fromEntries(("calendar " + fields + " " + optional).split(" ").filter(Boolean)
-      .map(k => [k, { type: "string", pattern: financeFieldPattern(key,k) ?? (k === "query" ? "^[^\\u0000-\\u001f\\u007f]{1,200}$" : k === "invoiceId" ? "^[^\\u0000-\\u001f\\u007f]{1,128}$" : pattern), ...(k === "limit" ? {description:"1–50, default 20"} : {}) }])),
+      .map(k => [k, { type: "string", pattern: tourChangeFieldPattern(key,k) ?? financeFieldPattern(key,k) ?? (k === "query" ? "^[^\\u0000-\\u001f\\u007f]{1,200}$" : k === "invoiceId" ? "^[^\\u0000-\\u001f\\u007f]{1,128}$" : pattern), ...(k === "limit" ? {description:"1–50, default 20"} : {}) }])),
   },
 }));
 
@@ -179,7 +182,7 @@ export function validReadArguments(name: string, args: unknown): args is Record<
   if (n("page","0") > 100n || n("limit","20") < 1n || n("limit","20") > 50n ||
       n("status","0") > 2n || n("finished","0") > 1n || (name.endsWith("_todos") && n("type","0") > 5n)) return false;
   if ("start" in a && "end" in a && (n("end","0") <= n("start","0") || n("end","0")-n("start","0") > 366n*86400n)) return false;
-  return validateFinanceInput(name.slice("icevent_private_".length),a);
+  return validateFinanceInput(name.slice("icevent_private_".length),a)&&validateTourChangeInput(name,a);
 }
 
 // Only fixed, source-verified methods below are called. Never dispatch an arbitrary method supplied by a client.
@@ -188,11 +191,11 @@ export function readDispatcher(allowed: string[], core: Core, solutions: Solutio
   return async (name: string, args: Record<string, unknown>) => {
     if (!validReadArguments(name,args) || !allowed.includes(args.calendar)) throw Error("Invalid request");
     const operation=name.slice("icevent_private_".length);
-    if(operation===tourContextOperation||operation===tourAuditOperation){
+    if(operation===tourContextOperation||operation===tourAuditOperation||operation===tourChangeOperation){
       if(!contextActors)throw Error("Unavailable");
       const calendar=BigInt(args.calendar),id=BigInt(args.id);
       const context=await tourBusinessContext(contextActors,calendar,id);
-      return operation===tourAuditOperation?analyzeTourBusinessContext(context,calendar,id):context;
+      return operation===tourChangeOperation?planTourChange(context,calendar,id,args):operation===tourAuditOperation?analyzeTourBusinessContext(context,calendar,id):context;
     }
     if(financeOperations.includes(operation as any)){if(!ledger)throw Error("Unavailable");return financeRead(ledger,operation,args as Record<string,string>);}
     const a = Object.fromEntries(Object.entries(args).filter(([k])=>!financeTextFields.has(k)).map(([k,v]) => [k, BigInt(v)]));

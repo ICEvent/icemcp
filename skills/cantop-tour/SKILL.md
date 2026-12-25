@@ -295,3 +295,14 @@ archive through existing tools. They remain previews only. When a future
 authorized workflow service is exposed, a different client/grant must
 explicitly refresh the exact same subject-owned intent before review;
 stored draft tasks are not real Todos or approvals.
+
+## Phase 16C — native business approval boundary
+
+ICEAuth's internal workflow can persist a human approval against an exact
+workflow version and draft digest in the existing Agent store. It can revoke
+that record and recheck the native preview. This is not an exposed MCP
+capability. The current tools and OAuth grants remain read-only for Tour
+workflows. Do not report an approval, revocation, or execution as performed
+through a preview or a natural-language confirmation in chat. A changed
+grant, refreshed draft, stale native data or expired approval requires a new
+authorized review. Even a successful precheck is not an execution token.

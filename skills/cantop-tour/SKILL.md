@@ -223,3 +223,11 @@ is exposed. Continue to use the existing V6 count or V7 workflow previews.
 An observed fingerprint, draft digest, review task list, or OAuth consent
 does not authorize approval, persistence, native execution or retry. Never
 claim that an internal draft has been stored or converted into a transaction.
+
+## Phase 16B — workflow persistence boundary
+The internal encrypted draft store is not a production MCP capability.
+Do not claim saved workflow, cross-Agent resume, task completion or
+archive through existing tools. They remain previews only. When a future
+authorized workflow service is exposed, a different client/grant must
+explicitly refresh the exact same subject-owned intent before review;
+stored draft tasks are not real Todos or approvals.

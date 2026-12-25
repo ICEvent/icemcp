@@ -116,3 +116,8 @@ Do not execute, persist, auto-shift, reorder, or infer availability.
 Phase 16A's unified business draft model is internal and unsaved, not an
 additional MCP capability. Continue existing read-only preview workflows;
 do not use the digest or task list as a write/approval token.
+
+Phase 16B adds internal encrypted workflow draft persistence but no new
+MCP or production route. Existing preview tools still do not save workflows,
+create Todos, approve or execute. Never claim cross-Agent history recovery
+until an explicitly authorized service is available.

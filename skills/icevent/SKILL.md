@@ -112,3 +112,7 @@ for one departure window or one existing itinerary move. Follow the
 cantop-tour skill for exact IDs and absolute times/positions. It returns
 an unsaved manual task dependency graph, not real Todos or approvals.
 Do not execute, persist, auto-shift, reorder, or infer availability.
+
+Phase 16A's unified business draft model is internal and unsaved, not an
+additional MCP capability. Continue existing read-only preview workflows;
+do not use the digest or task list as a write/approval token.

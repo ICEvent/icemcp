@@ -216,3 +216,10 @@ never claim a task, approval or mutation was recorded. Native booking
 and resource observations are not availability or distinct travelers;
 external commitments and expenses are not verified. If stale, review a
 fresh preview. Do not call another write tool to bypass the closed gate.
+
+## Phase 16A — business transaction draft boundary
+The server-side unified draft model is internal only; no new tool or route
+is exposed. Continue to use the existing V6 count or V7 workflow previews.
+An observed fingerprint, draft digest, review task list, or OAuth consent
+does not authorize approval, persistence, native execution or retry. Never
+claim that an internal draft has been stored or converted into a transaction.

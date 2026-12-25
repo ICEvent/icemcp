@@ -23,6 +23,51 @@ Use the Tour Business Context section below for expanded operational reads. Do n
 
 Output a clearly labelled UNSAVED DRAFT. No upload-to-calendar, proposal submission, booking, supplier communication or write action is supported by this skill. User confirmation of a draft does not grant write capability.
 
+## Tour V2 follow-up list — read-only MVP
+
+When staff ask which tours need attention, discover the authorized Calendar,
+then list canonical V2 Tours using `icevent_private_tours_v2`. Continue using
+the last returned V2 ID as the exclusive cursor; disclose any page or time
+limit, and never infer a date from Tour creation or update timestamps. If no
+date range is provided, ask for one rather than silently excluding tours.
+
+For each candidate, call `icevent_private_tour_business_context_v2` where
+available and authorized. Select departures using their actual start and
+timezone; distinguish cancelled or superseded occurrences from scheduled.
+A Tour without a visible scheduled occurrence or with unavailable occurrence
+data has an unknown departure date: list it separately as needing verification.
+Do not silently exclude it. Separate departures of the same Tour when dates
+differ. Treat native timestamps as Unix seconds, converting with the departure
+timezone; never infer a timezone when absent or invalid.
+
+For each Tour/departure, report: code or title, exact V2 ID, observed departure,
+the finding, supporting evidence/coverage and a practical follow-up. Group:
+- **Urgent:** a dated departure is approaching within the requested window
+  and a visible issue needs timely attention. Name the date; do not assign an
+  artificial risk score.
+- **Review:** missing or inconsistent visible itinerary, staffing, reservations
+  or declared financial information that may require a human check.
+- **Unknown:** unavailable, partial, unsupported, unlinked, externally managed
+  or not examined information, including unknown departure dates.
+
+Only flag a confirmed inconsistency when the records actually demonstrate it.
+An absent itinerary item does not prove a hotel, meal or vehicle is required;
+an absent link does not prove no booking or payment exists. Supplier links,
+resource reservations and recorded payment states do not prove availability,
+external confirmation, settlement or outstanding balance. Do not calculate
+profit or assume every listed invoice belongs to the Tour beyond its declared
+link. Evidence is bounded and non-atomic; report skipped tours, pagination
+limits, source access failures and the date/time used. Cancelled tours and
+departures may be reported separately, with cancellation review rather than
+new booking recommendations.
+
+If the V2 context tool is unavailable in the currently connected deployment or
+consent, use only authorized available summary/audit tools and label detailed
+business sections **not assessed**. Do not probe alternate scopes or guess
+missing data. Ask the user to reconnect when access is denied. Never claim
+all tours are safe just because no visible issues were found. No approvals,
+saved tasks, messages to suppliers, financial changes or business writes.
+
 ## Structured import draft
 
 Use [tour draft schema](references/tour-draft.schema.json) for structured output.

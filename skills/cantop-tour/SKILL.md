@@ -196,3 +196,23 @@ atomic dependency snapshot, approval or execution token. If stale, obtain
 a new preview and ask the user to review. No approval, operation ID, journal,
 write or retry is authorized. Phase 14D live integration is still a separate
 release gate.
+
+## Phase 15C — unsaved V2 workflow previews
+
+Use `icevent_private_tour_workflow_preview_v2` with freshly consented **V7
+read-only** access for one explicit departure-window adjustment or one
+existing itinerary item move. Resolve the exact canonical IDs first.
+For `departure_window`, supply occurrenceId, newStart and newEnd as UTC
+Unix-second decimal strings. Confirm local timezone/date/time including
+DST ambiguity with the user; never silently shift all departures or infer
+an end from an ambiguous request. For `itinerary_move`, supply itemId,
+targetDayId and targetPosition from the canonical itinerary. No implicit
+reordering, creation, date shift, or occurrence relink. An occupied slot
+must be reviewed, not overwritten. Do not mix change kinds.
+
+Present the proposal, advisory conflicts, bounded evidence, coverage gaps
+and ordered manual review task draft. All tasks are unsaved and pending;
+never claim a task, approval or mutation was recorded. Native booking
+and resource observations are not availability or distinct travelers;
+external commitments and expenses are not verified. If stale, review a
+fresh preview. Do not call another write tool to bypass the closed gate.

@@ -6,6 +6,7 @@ import type {IDL} from "@icp-sdk/core/candid";
 import {financeIdls} from "./financeReads.js";
 
 export const tourV2CountPreviewOperation="tour_count_change_preview_v2";
+export const tourV2WorkflowOperation="tour_workflow_preview_v2";
 export const tourV2Definitions=[
  ["tour_business_context_v2","Read canonical V2 tour, revision, departures, itinerary, bookings, staff, resource reservations and declared commerce references. Bounded non-atomic context; explicit coverage; no V1 fallback.","id",""],
  ["tour_revision_v2","Read canonical Tour V2 and its native revision; owner or explicit native read grant required. Not an approval.","id",""],
@@ -16,9 +17,14 @@ export const tourV2Definitions=[
  ["tour_commerce_links_v2","Read declared commerce references for a checked canonical itinerary item. Not verified supplier, document or settlement details.","id itemId",""],
  ["tour_mutation_receipt_v2","Look up the caller's accepted native V2 count mutation receipt by exact operation ID. No execution; missing receipt is not proof of failure.","id operationId",""],
  [tourV2CountPreviewOperation,"Read-only canonical V2 passenger count preview. Supply one or more absolute adult/child/infant targets; omitted counts unchanged and zero is explicit. Returns native revision, bounded booking, supplier, resource and financial impact evidence and advisory preview fingerprint; never approves, prepares a transaction, or writes.","id","adult child infant expectedPreviewFingerprint"],
+ [tourV2WorkflowOperation,"Read-only Tour V2 workflow draft for one existing departure window (occurrenceId, newStart, newEnd in UTC Unix seconds) OR one existing itinerary item move (itemId, targetDayId, targetPosition). Never changes data, creates tasks, or approves execution. Returns bounded evidence, manual task dependencies and advisory fingerprint.","id changeKind","occurrenceId newStart newEnd itemId targetDayId targetPosition expectedPreviewFingerprint"],
 ];
 export const tourV2Operations=tourV2Definitions.map(d=>d[0]);
 export function tourV2FieldPattern(operation:string,key:string){
+ if(operation===tourV2WorkflowOperation){
+  if(key==="changeKind")return "^(departure_window|itinerary_move)$";
+  if(key==="expectedPreviewFingerprint")return "^[a-f0-9]{64}$";
+ }
  if(operation===tourV2CountPreviewOperation){
   if(["adult","child","infant"].includes(key))return "^(0|[1-9][0-9]{0,5})$";
   if(key==="expectedPreviewFingerprint")return "^[a-f0-9]{64}$";
@@ -26,6 +32,18 @@ export function tourV2FieldPattern(operation:string,key:string){
  return tourV2Operations.includes(operation)&&key==="operationId"?"^[a-f0-9]{64}$":undefined;
 }
 export function validateTourV2Input(operation:string,a:Record<string,unknown>){
+ if(operation===tourV2WorkflowOperation){
+  const date=["occurrenceId","newStart","newEnd"],move=["itemId","targetDayId","targetPosition"];
+  const required=a.changeKind==="departure_window"?date:a.changeKind==="itinerary_move"?move:[];
+  const forbidden=a.changeKind==="departure_window"?move:date;
+  if(!required.length||required.some(k=>!Object.hasOwn(a,k))||forbidden.some(k=>Object.hasOwn(a,k)))return false;
+  if(required.some(k=>typeof a[k]!=="string"||!/^(0|[1-9][0-9]{0,19})$/.test(a[k] as string)))return false;
+  if(a.changeKind==="departure_window"){
+   const start=BigInt(a.newStart as string),end=BigInt(a.newEnd as string);
+   return a.occurrenceId!=="0"&&start>0n&&end>start&&end<=253402300799n&&end-start<=366n*86400n;
+  }
+  return a.itemId!=="0"&&a.targetDayId!=="0";
+ }
  if(operation===tourV2CountPreviewOperation){
   const supplied=["adult","child","infant"].filter(k=>Object.hasOwn(a,k));
   return supplied.length>0&&supplied.every(k=>typeof a[k]==="string"&&/^(0|[1-9][0-9]{0,5})$/.test(a[k] as string)&&Number(a[k])<=100000);
@@ -250,16 +268,20 @@ export async function readTourV2(actors:TourV2Actors,operation:string,args:Recor
    for(const k of ["adult","child","infant"] as const){const v=opt(r.input.patch[k]);if(v!==null&&!nat(v))bad();if(after[k]!==(v??before[k]))mismatch();patch[k]=v}
    data={status:"read",receipt:{operationId:args.operationId,expectedRevision:r.input.expectedRevision,resultingRevision:r.resultingRevision,patch,before,after,committedAt:r.committedAt}};break
  }
+ case tourV2WorkflowOperation:
  case tourV2CountPreviewOperation: {
+   const isWorkflow=operation===tourV2WorkflowOperation;
    const fields=["adult","child","infant"] as const;
    const before=Object.fromEntries(fields.map(k=>[k,String(original.travellers[k])]));
    const target=Object.fromEntries(fields.map(k=>[k,args[k]??null]));
    const after=Object.fromEntries(fields.map(k=>[k,target[k]??before[k]]));
    const delta=Object.fromEntries(fields.map(k=>[k,String(BigInt(after[k])-BigInt(before[k]))]));
    const total=(x:Record<string,string>)=>fields.reduce((sum,k)=>sum+BigInt(x[k]),0n);
-   const base={before,target,after,delta,totalBefore:String(total(before)),totalAfter:String(total(after)),totalDelta:String(total(after)-total(before)),
+   const countBase={before,target,after,delta,totalBefore:String(total(before)),totalAfter:String(total(after)),totalDelta:String(total(after)-total(before)),
      tourStatus:original.status,executionAllowed:false,approvalRequired:true,approvalRecorded:false,journalPersisted:false,
      fingerprintIsApproval:false,dependenciesAtomic:false,requiresOutOfBandReview:true};
+   const requested=isWorkflow?args.changeKind==="departure_window"?{kind:args.changeKind,occurrenceId:args.occurrenceId,newStart:args.newStart,newEnd:args.newEnd}:{kind:args.changeKind,itemId:args.itemId,targetDayId:args.targetDayId,targetPosition:args.targetPosition}:null;
+   const base=isWorkflow?{tourStatus:original.status,requested,executionAllowed:false,approvalRequired:true,approvalRecorded:false,journalPersisted:false,fingerprintIsApproval:false,dependenciesAtomic:false,requiresOutOfBandReview:true,tasksPersisted:false}:countBase;
    const rev=await safe(async()=>({status:"read",...(await revision())}));
    if(rev.status!=="read"){
      data={...base,status:"unavailable",reason:"native_revision_unavailable",revision:null,previewFingerprint:null,dependencies:{status:"not_examined"},nextAction:"obtain_native_read_authority"};break;
@@ -267,15 +289,51 @@ export async function readTourV2(actors:TourV2Actors,operation:string,args:Recor
    if(json(rev.tour)!==json(original))mismatch();
    const [oc,it,staff]=await Promise.all([safe(async()=>({status:"read",items:await occurrences()})),safe(async()=>({status:"read",...(await itinerary())})),safe(()=>assignments(0n,50))]);
    if(oc.status==="read"&&it.status==="read")verifyOccurrenceRefs(it.items,oc.items);
+   let proposal:any=null;
+   if(isWorkflow){
+     if(oc.status!=="read"||it.status!=="read"){
+       const latest=await revision(true);if(latest.revision!==rev.revision||json(latest.tour)!==json(original))mismatch();
+       data={...base,status:"unavailable",reason:"canonical_parent_evidence_unavailable",revision:String(rev.revision),previewFingerprint:null,workflow:null,nextAction:"obtain_native_read_authority"};break;
+     }
+     if(args.changeKind==="departure_window"){
+       const o=oc.items.find((r:any)=>String(r.id)===args.occurrenceId);
+       if(!o)mismatch();
+       const oldEnd=opt(o.end),start=BigInt(args.newStart),end=BigInt(args.newEnd);
+       if(typeof o.start!=="bigint"||(oldEnd!==null&&(typeof oldEnd!=="bigint"||oldEnd<=o.start))||typeof o.timezone!=="string"||!o.timezone)bad();
+       const others=oc.items.filter((r:any)=>r.id!==o.id&&r.status==="scheduled");
+       const overlaps=others.filter((r:any)=>typeof r.start==="bigint"&&r.start<end&&typeof opt(r.end)==="bigint"&&opt(r.end)>r.start&&opt(r.end)>start);
+       const unknownWindows=others.filter((r:any)=>typeof r.start!=="bigint"||typeof opt(r.end)!=="bigint"||opt(r.end)<=r.start).length;
+       proposal={kind:args.changeKind,occurrenceId:String(o.id),occurrenceStatus:o.status,occurrenceRevision:String(o.revision),timezone:o.timezone,timeUnit:"utc_unix_seconds",before:{start:String(o.start),end:oldEnd===null?null:String(oldEnd)},after:{start:args.newStart,end:args.newEnd},
+         startDeltaSeconds:String(start-o.start),durationDeltaSeconds:oldEnd===null?null:String((end-start)-(BigInt(oldEnd)-BigInt(o.start))),changed:start!==o.start||end!==oldEnd,observedOverlappingScheduledOccurrences:overlaps.map((r:any)=>String(r.id)),unknownOtherWindows:unknownWindows,
+         overlapMeaning:"observed_overlap_not_proven_conflict_or_availability",automaticItineraryDateShift:false};
+     }else{
+       const item=it.items.find((r:any)=>String(r.id)===args.itemId);
+       const day=it.days.find((r:any)=>String(r.id)===args.targetDayId);
+       if(!item||!day)mismatch();
+       const from=it.days.find((r:any)=>r.id===item.dayId);
+       const occupied=it.items.filter((r:any)=>r.id!==item.id&&r.dayId===day.id&&String(r.position)===args.targetPosition);
+       proposal={kind:args.changeKind,itemId:String(item.id),itemKind:Object.keys(item.kind)[0],before:{dayId:String(from.id),dayIndex:String(from.dayIndex),position:String(item.position)},after:{dayId:String(day.id),dayIndex:String(day.dayIndex),position:args.targetPosition},changed:item.dayId!==day.id||String(item.position)!==args.targetPosition,
+         existingOccurrenceRef:item.occurrenceRef?.id??null,occupiedPositionItemIds:occupied.map((r:any)=>String(r.id)),automaticReordering:false,automaticOccurrenceRelink:false};
+     }
+   }
    // Same native read ACLs and bounded exact-reference enrichment as the
    // existing V5 business context. No broad calendar finance scan or writes.
-   const selected=it.status==="read"?it.items.slice(0,10):[];
-   const selectedOccurrences=oc.status==="read"?sort(oc.items,o=>o.id).slice(0,6):[];
+   const prioritize=(items:any[],key:string|undefined)=>key?[...items.filter(r=>String(r.id)===key),...items.filter(r=>String(r.id)!==key)]:items;
+   const selected=it.status==="read"?prioritize(it.items,isWorkflow?args.itemId:undefined).slice(0,10):[];
+   const selectedOccurrences=oc.status==="read"?prioritize(sort(oc.items,o=>o.id),isWorkflow?args.occurrenceId:undefined).slice(0,6):[];
    const [resources,links,bookingPages]=await Promise.all([
      oc.status==="read"?safe(()=>reservations(oc.items,0n,50)):Promise.resolve(unavailable()),
      Promise.all(selected.map(async(i:any)=>({itemId:i.id,...await safe(()=>commerce(i.id))}))),
      Promise.all(selectedOccurrences.map(async(o:any)=>({occurrenceId:o.id,...await safe(()=>bookings(o.id))})))
    ]);
+   if(isWorkflow&&proposal.kind==="departure_window"){
+     const linked=resources.items?.filter((r:any)=>r.occurrenceRef?.id===proposal.occurrenceId);
+     const start=BigInt(args.newStart),end=BigInt(args.newEnd);
+     const valid=(r:any)=>typeof r.start==="bigint"&&typeof r.end==="bigint"&&r.end>r.start;
+     proposal.observedLinkedResourceWindows={status:resources.status,observedCount:linked?.length??null,
+       outsideOrExtendingBeyondProposedWindow:linked?linked.filter((r:any)=>valid(r)&&(r.start<start||r.end>end)).length:null,
+       invalidWindowCount:linked?linked.filter((r:any)=>!valid(r)).length:null,meaning:"observed_native_reservations_only_not_availability_or_proven_conflict"};
+   }
    const commerceStatus=it.status!=="read"?"unavailable":selected.length===it.items.length&&links.every(x=>x.status==="read")?"read":"partial";
    const [suppliers,financialRecords]=it.status==="read"?await Promise.all([
      safe(()=>supplierDetails(referenceIds(links,"supplierRef"),commerceStatus==="read")),
@@ -340,7 +398,7 @@ export async function readTourV2(actors:TourV2Actors,operation:string,args:Recor
      finance:{status:financeStatus,invoices,payments,expenses:{status:"unsupported"},projectedCostDelta:null,projectedRefund:null,
        meaning:"recorded_amounts_for_unique_declared_same_calendar_references_only_not_profit_or_balance"},
      externalCommitments:{status:"unknown"}};
-   const changed=fields.some(k=>before[k]!==after[k]);
+   const changed=isWorkflow?proposal.changed:fields.some(k=>before[k]!==after[k]);
    const itineraryImpact=(area:string,kinds:string[],check:string)=>{
      const matching=it.status==="read"?it.items.filter((i:any)=>kinds.some(k=>Object.hasOwn(i.kind,k))):[];
      const matchingLinks=links.filter(l=>matching.some((i:any)=>i.id===l.itemId));
@@ -351,7 +409,7 @@ export async function readTourV2(actors:TourV2Actors,operation:string,args:Recor
        itemsWithDeclaredCommitmentRefs:it.status==="read"&&(matching.length===0||readLinks.length>0)?readLinks.filter(l=>l.links&&["reservationRef","resourceReservationRefs","serviceAgreementRef","voucherRefs"].some(k=>referenceIds([l],k).length>0)).length:null,
        meaning:"declared_links_only_not_confirmed_capacity_or_commitment"};
    };
-   const impact={status:changed?"manual_review_required":"no_count_change",totalDelta:base.totalDelta,
+   const impact={status:changed?"manual_review_required":isWorkflow?"no_change":"no_count_change",totalDelta:isWorkflow?null:countBase.totalDelta,
      reviewChecklist:changed?[
        itineraryImpact("accommodation",["accommodation"],"Confirm room allocation, room sharing and supplier amendment terms."),
        itineraryImpact("meal",["meal"],"Confirm meal counts, dietary needs and restaurant commitments."),
@@ -361,21 +419,47 @@ export async function readTourV2(actors:TourV2Actors,operation:string,args:Recor
        {area:"bookings",coverage:bookingStatus,observedRecords:bookingSummary.observedRecords,check:"Review existing booking bindings, seat status and any external bookings."},
        {area:"finance",coverage:financeStatus,check:"Reconcile issued invoices, recorded payments, expenses and supplier terms before quoting any adjustment."}
      ]:[],automaticAdjustments:[],capacityVerified:false,financialAdjustmentCalculated:false};
+   // Tasks are an unsaved, deterministic DAG. Dependencies describe review
+   // order only; no task owner, due date, completion or approval is fabricated.
+   const workflow=isWorkflow?(()=>{
+     const tasks:any[]=[];
+     const task=(key:string,dependsOn:string[],check:string,coverage:string)=>tasks.push({key,dependsOn,check,coverage,status:"pending_manual_review",persisted:false});
+     if(changed){
+       task("verify_target",[],"Confirm exact proposed window or item position, timezone and native IDs.", "read");
+       task("review_schedule",["verify_target"],"Review observed overlaps or occupied positions, route timing, itinerary/occurrence consistency and unknown external availability.",proposal.unknownOtherWindows?"partial":dependencies.itinerary.status);
+       task("review_bookings",["review_schedule"],"Reconfirm affected bookings, seat bindings and external commitments.",dependencies.bookings.status);
+       task("review_suppliers",["review_schedule"],"Reconfirm accommodation, meals, transport, attractions and supplier terms.",dependencies.suppliers.status);
+       task("review_resources",["review_schedule"],"Reconfirm resources, drivers and guide allocation; availability is not established.",dependencies.resourceReservations.status);
+       task("review_finance",["review_bookings","review_suppliers","review_resources"],"Reconcile recorded invoices/payments and obtain actual quotes or cancellation/refund terms.",dependencies.finance.status);
+       task("review_approval",["review_finance"],"Obtain explicit human review and re-read original evidence; this is not an approval endpoint.","not_assessed");
+     }
+     const evidence=Object.entries(dependencies).map(([area,value]:any)=>({area,status:value.status})).filter(x=>x.status!=="read");
+     evidence.push({area:"expenses",status:"unsupported"},{area:"external_availability",status:"unknown"});
+     if(proposal.unknownOtherWindows)evidence.push({area:"other_departure_windows",status:"partial"});
+     return {kind:"unsaved_manual_review_draft",tasks,coverageGaps:evidence,integrityCertified:false,approvable:false,executionAuthorized:false,taskCreationAllowed:false};
+   })():null;
    const latest=await revision(true);if(latest.revision!==rev.revision||json(latest.tour)!==json(original))mismatch();
    // Version 2 invalidates earlier narrow previews. The fingerprint covers
    // bounded observed evidence, excludes volatile booking observation time,
    // and is not an executable manifest.
    const fingerprint=createHash("sha256").update(json({version:2,calendar,id,subject,revision:rev.revision,original,target,
      occurrenceEvidence:oc,itineraryEvidence:it,staffEvidence:staff,resourceEvidence:resources,commerceEvidence:links,
-     bookingEvidence,suppliers,financialRecords,dependencies,impact})).digest("hex");
+     bookingEvidence,suppliers,financialRecords,dependencies,impact,...(isWorkflow?{operation,requested,proposal,workflow}:{})})).digest("hex");
    let status="review_required",reason="pilot_read_checks_observed";
-   if(original.status!=="draft"){status="blocked";reason="native_draft_only";}
+   if(isWorkflow){
+     if(["completed","cancelled","archived"].includes(original.status)){status="blocked";reason="terminal_tour_status";}
+     else if(proposal.kind==="departure_window"&&proposal.occurrenceStatus!=="scheduled"){status="blocked";reason="departure_not_scheduled";}
+     else if(proposal.kind==="itinerary_move"&&proposal.occupiedPositionItemIds.length){status="blocked";reason="target_position_occupied";}
+     else if(!changed){status="no_change";reason="absolute_target_equals_current";}
+     else {status="review_required";reason="manual_workflow_only";}
+   }
+   else if(original.status!=="draft"){status="blocked";reason="native_draft_only";}
    else if(oc.status!=="read"){status="unavailable";reason="canonical_occurrences_unavailable";}
    else if(oc.items.length){status="blocked";reason="canonical_occurrences_require_separate_review";}
    else if(fields.every(k=>before[k]===after[k])){status="no_change";reason="absolute_targets_equal_current_counts";}
    const eligibility={status,reason};
    if(args.expectedPreviewFingerprint!==undefined&&args.expectedPreviewFingerprint!==fingerprint){status="stale_review";reason="observed_preview_changed";}
-   data={...base,status,reason,eligibility,revision:String(rev.revision),previewFingerprint:fingerprint,previewEvidenceVersion:2,dependencies,impact,
+   data={...base,status,reason,eligibility,revision:String(rev.revision),previewFingerprint:fingerprint,previewEvidenceVersion:2,dependencies,impact,...(isWorkflow?{proposal,workflow}:{}),
      nextAction:"human_review_only_no_execution",limitations:["Native update authority not established by this read.","Observed dependencies are bounded and non-atomic; missing, partial and denied sections are unknown.","No occurrence does not prove no supplier, booking, financial or out-of-band commitment.","No write, approval, journal, operation ID or transaction was created."]};
    break;
  }

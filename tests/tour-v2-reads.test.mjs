@@ -202,3 +202,46 @@ test('impact coverage caps departures, item links and exact invoices without tre
  assert.equal(hotel.itemsWithDeclaredCommitmentRefs,10);assert.equal(hotel.coverage,'read');assert.equal(meal.observedItineraryItems,1);assert.equal(meal.coverage,'partial');assert.equal(meal.itemsWithDeclaredCommitmentRefs,null);
  assert.equal(f.calls.filter(k=>k==='listTourOccurrenceBookingsV2').length,6);assert.equal(f.calls.filter(k=>k==='getItineraryCommerceLinksV2').length,10);
 });
+
+const workflowOp='tour_workflow_preview_v2';
+const windowInput={changeKind:'departure_window',occurrenceId:'91',newStart:'1790010000',newEnd:'1790096400'};
+const moveInput={changeKind:'itinerary_move',itemId:'3',targetDayId:'1',targetPosition:'2'};
+test('workflow inputs are exclusive absolute native targets; reject mixed, malformed or action requests before reads',async()=>{
+ for(const input of [{},{...windowInput,newEnd:'1790000000'},{...windowInput,newEnd:'99999999999999999999'},{...windowInput,newStart:'01'}, {...windowInput,itemId:'3'},{...windowInput,occurrenceId:'0'},{...moveInput,targetDayId:'0'}, {...moveInput,targetPosition:'-1'}, {...moveInput,newStart:'1790000000'},{...moveInput,approved:'true'},{...moveInput,changeKind:'cancel'},{...moveInput,expectedPreviewFingerprint:'x'}]){
+  const f=fixture();await assert.rejects(f.read(workflowOp,input));assert.equal(f.calls.length,0);
+ }
+});
+test('departure workflow uses exact UTC window and native timezone, reports overlap and builds unsaved acyclic manual review DAG',async()=>{
+ const earlier={...occurrence,end:[1790003600n]},other={...occurrence,id:92n,start:1790011000n,end:[1790012000n]};
+ const f=fixture({getTourOccurrencesV2:async()=>ok([earlier,other]),listTourOccurrenceBookingsV2:async()=>page([])});
+ const p=await f.read(workflowOp,windowInput);
+ assert.equal(p.status,'review_required');assert.equal(p.proposal.timezone,'America/Vancouver');assert.equal(p.proposal.durationDeltaSeconds,'82800');
+ assert.deepEqual(p.proposal.observedOverlappingScheduledOccurrences,['92']);assert.equal(p.proposal.automaticItineraryDateShift,false);
+ const seen=new Set();for(const task of p.workflow.tasks){assert.ok(task.dependsOn.every(k=>seen.has(k)));assert.equal(task.persisted,false);assert.equal(task.status,'pending_manual_review');seen.add(task.key)}
+ assert.equal(seen.size,7);assert.equal(p.tasksPersisted,false);assert.equal(p.workflow.approvable,false);assert.equal(p.workflow.integrityCertified,false);assert.equal(p.executionAllowed,false);
+ assert.ok(p.workflow.coverageGaps.some(x=>x.area==='expenses'));assert.ok(f.calls.every(k=>/^(get|list)/.test(k)));
+});
+test('itinerary move checks canonical day and item, flags occupied position and preserves occurrence link',async()=>{
+ const nextDay={...day,id:2n,dayIndex:2n},other={...item,id:4n,dayId:2n,position:2n};
+ const f=fixture({getTourItineraryV2:async()=>ok({days:[day,nextDay],items:[item,other]}),getItineraryCommerceLinksV2:async itemId=>ok([{...links,itemId}])});
+ const blocked=await f.read(workflowOp,{...moveInput,targetDayId:'2'});
+ assert.equal(blocked.status,'blocked');assert.equal(blocked.reason,'target_position_occupied');assert.deepEqual(blocked.proposal.occupiedPositionItemIds,['4']);
+ const p=await f.read(workflowOp,{...moveInput,targetDayId:'2',targetPosition:'0'});
+ assert.equal(p.status,'review_required');assert.equal(p.proposal.existingOccurrenceRef,'91');assert.equal(p.proposal.automaticReordering,false);assert.equal(p.proposal.automaticOccurrenceRelink,false);
+ assert.deepEqual(p.proposal.after,{dayId:'2',dayIndex:'2',position:'0'});
+ assert.equal((await f.read(workflowOp,{...moveInput,targetPosition:'1'})).status,'no_change');
+ for(const input of [{...moveInput,itemId:'99'},{...moveInput,targetDayId:'99'},{...windowInput,occurrenceId:'99'}])await assert.rejects(f.read(workflowOp,input));
+});
+test('workflow handles unavailable parents, terminal states, cancelled departures and stale evidence',async()=>{
+ const p=await fixture({getTourItineraryV2:async()=>({err:'denied'})}).read(workflowOp,windowInput);
+ assert.equal(p.status,'unavailable');assert.equal(p.previewFingerprint,null);assert.equal(p.workflow,null);
+ const cancelled=await fixture({getTourOccurrencesV2:async()=>ok([{...occurrence,status:{cancelled:null}}])}).read(workflowOp,windowInput);
+ assert.equal(cancelled.reason,'departure_not_scheduled');
+ const terminal={...original,status:{completed:null}};
+ assert.equal((await fixture({getTourV2:async()=>ok(terminal),getTourRevisionV2:async()=>ok({tour:terminal,revision:2n})}).read(workflowOp,moveInput)).reason,'terminal_tour_status');
+ const f=fixture(),first=await f.read(workflowOp,windowInput);
+ assert.equal((await f.read(workflowOp,{...windowInput,expectedPreviewFingerprint:first.previewFingerprint})).previewFingerprint,first.previewFingerprint);
+ assert.equal((await f.read(workflowOp,{...windowInput,newEnd:'1790100000',expectedPreviewFingerprint:first.previewFingerprint})).status,'stale_review');
+ assert.equal((await f.read(workflowOp,{...moveInput,expectedPreviewFingerprint:first.previewFingerprint})).status,'stale_review');
+ let n=0;await assert.rejects(fixture({getTourRevisionV2:async()=>ok({tour:original,revision:BigInt(++n)})}).read(workflowOp,moveInput));
+});

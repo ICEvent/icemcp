@@ -33,6 +33,7 @@ Use the connected ICEvent Private MCP server (https://icemcp-private.vercel.app/
 | icevent_private_tour_commerce_links_v2 | id, itemId |
 | icevent_private_tour_mutation_receipt_v2 | id, operationId |
 | icevent_private_tour_count_change_preview_v2 | id, adult, child, infant, expectedPreviewFingerprint |
+| icevent_private_tour_workflow_preview_v2 | id, changeKind, occurrenceId, newStart, newEnd, itemId, targetDayId, targetPosition, expectedPreviewFingerprint |
 | icevent_private_activities | cursor optional, limit optional 1–50 |
 | icevent_private_appointments | cursor optional, limit optional 1–50 |
 | icevent_private_calendar | None |
@@ -104,3 +105,10 @@ bounded booking, supplier, invoice and payment evidence and service-specific
 review tasks; never imply coverage of external commitments or calculate a
 refund from recorded totals. This capability
 does not expand write access or authorize approval/execution; no V1 fallback.
+
+### Tour V2 workflow preview (Phase 15C)
+Use `icevent_private_tour_workflow_preview_v2` after new V7 read consent
+for one departure window or one existing itinerary move. Follow the
+cantop-tour skill for exact IDs and absolute times/positions. It returns
+an unsaved manual task dependency graph, not real Todos or approvals.
+Do not execute, persist, auto-shift, reorder, or infer availability.

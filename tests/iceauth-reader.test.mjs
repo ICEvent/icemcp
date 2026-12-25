@@ -118,3 +118,17 @@ test('canonical count preview is discovered only by authenticated remote MCP and
  }
  assert.equal(calls,1);
 });
+
+test('workflow preview is private remote only and forwards exact read arguments',async()=>{
+ const name='icevent_private_tour_workflow_preview_v2',args={calendar:'682',id:'7',changeKind:'itinerary_move',itemId:'3',targetDayId:'2',targetPosition:'0'};
+ let calls=0;const reader=setup(async(url,opts)=>{
+  calls++;assert.equal(url,issuer+'/internal/read');
+  assert.deepEqual(JSON.parse(opts.body),{calendar:'682',operation:'tour_workflow_preview_v2',input:{id:'7',changeKind:'itinerary_move',itemId:'3',targetDayId:'2',targetPosition:'0'}});
+  return Response.json({result:{status:'review_required',executionAllowed:false,tasksPersisted:false}});
+ });
+ for(const [pub,r,visible] of [[false,reader,true],[true,reader,false],[false,async()=>assert.fail('legacy reader called'),false]]){
+  const server=createMcpServer(pub,r),client=new Client({name:'test',version:'1'}),[a,b]=InMemoryTransport.createLinkedPair();
+  try{await server.connect(a);await client.connect(b);assert.equal((await client.listTools()).tools.some(t=>t.name===name),visible);assert.equal(Boolean((await client.callTool({name,arguments:args})).isError),!visible)}finally{await client.close();await server.close()}
+ }
+ assert.equal(calls,1);
+});

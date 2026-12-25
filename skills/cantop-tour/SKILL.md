@@ -68,6 +68,25 @@ missing data. Ask the user to reconnect when access is denied. Never claim
 all tours are safe just because no visible issues were found. No approvals,
 saved tasks, messages to suppliers, financial changes or business writes.
 
+## Follow-up Todo draft after Tour V2 review
+
+After a Tour V2 follow-up review, automatically produce an **unsaved Todo
+list** for actionable findings. Include a concise title, exact Calendar and
+canonical V2 Tour ID, departure where known, observed evidence or explicit
+unknown, and the next human action. Use “verify” for unknowns; do not claim
+unobserved bookings or payments are missing. Do not invent an assignee,
+deadline, priority, or supplier commitment. Group duplicate findings from
+the same Tour/departure/action in the same draft item and distinguish different
+departures. If existing authorized Calendar Todos can be read, compare visible
+candidates and report possible duplicates; incomplete visibility is not
+proof of uniqueness. Do not automatically close or replace prior Todos.
+
+The currently available MCP capability cannot create Todos. Explicitly state
+that these are unsaved drafts and no Todo IDs exist; never claim a saved task
+or invoke Event writes as a workaround. If authorized Todo creation becomes
+available in a future release, use its actual scoped capability and native ACL;
+do not retry uncertain creates or deduplicate solely by matching free text.
+
 ## Structured import draft
 
 Use [tour draft schema](references/tour-draft.schema.json) for structured output.

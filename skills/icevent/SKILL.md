@@ -99,5 +99,8 @@ Use the V2 list and exact V2 ID, never a legacy Event ID. New context reads requ
 For a passenger-count change request, use the read-only
 `icevent_private_tour_count_change_preview_v2` with explicit absolute targets
 and exact V2 ID after fresh V6 read consent. See cantop-tour for clarification
-of relative changes, incomplete evidence and stale previews. This capability
+of relative changes, incomplete evidence and stale previews. Phase 15B adds
+bounded booking, supplier, invoice and payment evidence and service-specific
+review tasks; never imply coverage of external commitments or calculate a
+refund from recorded totals. This capability
 does not expand write access or authorize approval/execution; no V1 fallback.

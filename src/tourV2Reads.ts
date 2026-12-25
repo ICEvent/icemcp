@@ -15,7 +15,7 @@ export const tourV2Definitions=[
  ["tour_resource_reservations_v2","Read native-authorized V2 resource reservations; not resource availability. Exclusive reservation ID cursor.","id","cursor limit"],
  ["tour_commerce_links_v2","Read declared commerce references for a checked canonical itinerary item. Not verified supplier, document or settlement details.","id itemId",""],
  ["tour_mutation_receipt_v2","Look up the caller's accepted native V2 count mutation receipt by exact operation ID. No execution; missing receipt is not proof of failure.","id operationId",""],
- [tourV2CountPreviewOperation,"Read-only canonical V2 passenger count preview. Supply one or more absolute adult/child/infant targets; omitted counts unchanged and zero is explicit. Returns native revision, bounded dependency evidence and advisory preview fingerprint; never approves, prepares a transaction, or writes.","id","adult child infant expectedPreviewFingerprint"],
+ [tourV2CountPreviewOperation,"Read-only canonical V2 passenger count preview. Supply one or more absolute adult/child/infant targets; omitted counts unchanged and zero is explicit. Returns native revision, bounded booking, supplier, resource and financial impact evidence and advisory preview fingerprint; never approves, prepares a transaction, or writes.","id","adult child infant expectedPreviewFingerprint"],
 ];
 export const tourV2Operations=tourV2Definitions.map(d=>d[0]);
 export function tourV2FieldPattern(operation:string,key:string){
@@ -267,24 +267,107 @@ export async function readTourV2(actors:TourV2Actors,operation:string,args:Recor
    if(json(rev.tour)!==json(original))mismatch();
    const [oc,it,staff]=await Promise.all([safe(async()=>({status:"read",items:await occurrences()})),safe(async()=>({status:"read",...(await itinerary())})),safe(()=>assignments(0n,50))]);
    if(oc.status==="read"&&it.status==="read")verifyOccurrenceRefs(it.items,oc.items);
-   const resources=oc.status==="read"?await safe(()=>reservations(oc.items,0n,50)):unavailable();
+   // Same native read ACLs and bounded exact-reference enrichment as the
+   // existing V5 business context. No broad calendar finance scan or writes.
    const selected=it.status==="read"?it.items.slice(0,10):[];
-   const links=await Promise.all(selected.map(async(i:any)=>({itemId:i.id,...await safe(()=>commerce(i.id))})));
+   const selectedOccurrences=oc.status==="read"?sort(oc.items,o=>o.id).slice(0,6):[];
+   const [resources,links,bookingPages]=await Promise.all([
+     oc.status==="read"?safe(()=>reservations(oc.items,0n,50)):Promise.resolve(unavailable()),
+     Promise.all(selected.map(async(i:any)=>({itemId:i.id,...await safe(()=>commerce(i.id))}))),
+     Promise.all(selectedOccurrences.map(async(o:any)=>({occurrenceId:o.id,...await safe(()=>bookings(o.id))})))
+   ]);
    const commerceStatus=it.status!=="read"?"unavailable":selected.length===it.items.length&&links.every(x=>x.status==="read")?"read":"partial";
-   // Only summarized evidence leaves this tool. Do not disclose staff identities,
-   // supplier/payment data or raw records. Nonempty evidence is not a quantity,
-   // availability, settlement or complete dependency guarantee.
+   const [suppliers,financialRecords]=it.status==="read"?await Promise.all([
+     safe(()=>supplierDetails(referenceIds(links,"supplierRef"),commerceStatus==="read")),
+     safe(()=>financeDetails(links,commerceStatus==="read"))
+   ]):[unavailable(),unavailable()];
    const observed=(s:any,key="items")=>({status:s.status,observedCount:Array.isArray(s[key])?s[key].length:null});
-   const dependencies={occurrences:observed(oc),itinerary:{status:it.status,observedDays:it.days?.length??null,observedItems:it.items?.length??null},
-     staffAssignments:observed(staff),resourceReservations:observed(resources),commerce:{status:commerceStatus,observedItems:it.status==="read"?links.length:null,
-       itemsWithDeclaredLinks:it.status!=="read"?null:links.filter(x=>x.status==="read"&&x.links&&Object.values(x.links).some(v=>Array.isArray(v)?v.length>0:v!==null)).length},
-     bookings:{status:"not_examined"},finance:{status:"not_examined"},externalCommitments:{status:"unknown"}};
+   const byState=(items:any[],key:string,states:string[])=>Object.fromEntries(states.map(state=>[state,items.filter(r=>r[key]===state).length]));
+   const bookingStatus=oc.status!=="read"?"unavailable":selectedOccurrences.length===oc.items.length&&bookingPages.every(x=>x.status==="read")?"read":"partial";
+   const bookingEvidence=bookingPages.map(({occurrenceId,status,items,nextCursor}:any)=>({occurrenceId,status,nextCursor,
+     items:items?.map(({observedAt,...record}:any)=>record)}));
+   const bookingObserved=bookingPages.flatMap(x=>x.items??[]);
+   const bookingStates=["pending","confirmed","modified","cancelled","completed"];
+   const resourceStates=["held","confirmed","inUse","completed","cancelled","expired"];
+   const staffStates=["active","completed","revoked"];
+   const itineraryKinds=["transport","accommodation","meal","admission","activity","meeting","freeTime","note","custom"];
+   // Totals below are counts of visible records, not distinct travelers or
+   // capacity. No quantities are added across departures or service units.
+   const bookingSummary={status:bookingStatus,observedOccurrences:oc.status==="read"?bookingPages.length:null,
+     totalOccurrences:oc.status==="read"?oc.items.length:null,
+     observedRecords:oc.status==="read"&&bookingPages.every(p=>p.status==="unavailable")&&bookingPages.length?null:oc.status==="read"?bookingObserved.length:null,
+     byOccurrence:bookingPages.map(p=>({occurrenceId:String(p.occurrenceId),status:p.status,
+       observedRecords:p.items?.length??null,byState:p.items?byState(p.items,"reservationStatus",bookingStates):null,
+       observedBookingQuantity:p.items?String(p.items.reduce((sum:bigint,r:any)=>sum+r.quantity,0n)):null,
+       quantityMeaning:"sum_of_observed_binding_quantities_all_states_not_distinct_or_confirmed_travelers"}))};
+   const financeSummary=(group:any,kind:"invoice"|"payment")=>{
+     if(!group)return {status:"unavailable",declaredCount:null,observedRecords:null};
+     const items=group.items.filter((x:any)=>x.status==="read");
+     const states=kind==="invoice"?["draft","issued","voided"]:["pending","secured","settled","failed","reversed","refunded"];
+     const paymentStates=["unpaid","partial","paid","overpaid","refunded"];
+     // Only recorded amounts. Never infer refunds, balances, new charges,
+     // per-passenger prices or a cost delta. Preserve currency AND decimals.
+     const buckets=new Map<string,{state:string,currency:string,decimals:number,amountMinor:bigint,records:number}>();
+     let invalidRecords=0,missingAmounts=0;
+     const stateCounts=Object.fromEntries(states.map(state=>[state,0]));
+     const paymentCounts=Object.fromEntries(paymentStates.map(state=>[state,0]));
+     for(const {record:r} of items){
+       try{
+         const state=nativeStatus(kind==="invoice"?r.lifecycle:r.state,states);
+         const pay=kind==="invoice"?nativeStatus(r.paymentStatus,paymentStates):null;
+         const m=kind==="invoice"?opt(r.total):r.amount;
+         if(m!==null&&(!m||!nat(m.amount)||!Number.isInteger(m.decimals)||m.decimals<0||m.decimals>255||typeof m.currency!=="string"||!m.currency||m.currency.length>16||/[\u0000-\u0020\u007f]/u.test(m.currency)))bad();
+         stateCounts[state]++;if(pay!==null)paymentCounts[pay]++;
+         if(m===null){missingAmounts++;continue}
+         const key=json([state,m.currency,m.decimals]);const b=buckets.get(key)??{state,currency:m.currency,decimals:m.decimals,amountMinor:0n,records:0};
+         b.amountMinor+=m.amount;b.records++;buckets.set(key,b);
+       }catch{invalidRecords++}
+     }
+     return {status:invalidRecords?"partial":group.status,declaredCount:group.declaredCount,observedRecords:items.length,
+       unavailableRecords:group.items.length-items.length,invalidRecords,missingAmounts,byState:stateCounts,
+       ...(kind==="invoice"?{byPaymentStatus:paymentCounts}:{}),
+       recordedAmounts:[...buckets.values()].sort((a,b)=>json([a.state,a.currency,a.decimals]).localeCompare(json([b.state,b.currency,b.decimals]))).map(b=>({...b,amountMinor:String(b.amountMinor)}))};
+   };
+   const invoices=financeSummary(financialRecords.invoices,"invoice"),payments=financeSummary(financialRecords.payments,"payment");
+   const financeStatus=financialRecords.status==="unavailable"?"unavailable":invoices.status==="read"&&payments.status==="read"?"read":"partial";
+   const dependencies={occurrences:observed(oc),itinerary:{status:it.status,observedDays:it.days?.length??null,observedItems:it.items?.length??null,
+       byKind:it.status==="read"?Object.fromEntries(itineraryKinds.map(k=>[k,it.items.filter((i:any)=>Object.hasOwn(i.kind,k)).length])):null},
+     staffAssignments:{...observed(staff),byState:staff.items?byState(staff.items,"status",staffStates):null},
+     resourceReservations:{...observed(resources),byState:resources.items?byState(resources.items,"status",resourceStates):null},commerce:{status:commerceStatus,observedItems:it.status==="read"?links.length:null,
+       itemsWithDeclaredLinks:it.status!=="read"||links.length>0&&links.every(x=>x.status!=="read")?null:links.filter(x=>x.status==="read"&&x.links&&Object.values(x.links).some(v=>Array.isArray(v)?v.length>0:v!==null)).length,
+       observedReferenceCounts:it.status==="read"&&(links.length===0||links.some(x=>x.status==="read"))?Object.fromEntries(["supplierRef","providerRef","serviceRef","requirementRef","serviceAgreementRef","reservationRef","resourceReservationRefs","voucherRefs","invoiceRefs","paymentRefs"].map(k=>[k,referenceIds(links,k).length])):null},
+     bookings:bookingSummary,suppliers:{...observed(suppliers),declaredCount:suppliers.declaredIds?.length??null,byState:suppliers.items?byState(suppliers.items,"status",["active","archived"]):null},
+     finance:{status:financeStatus,invoices,payments,expenses:{status:"unsupported"},projectedCostDelta:null,projectedRefund:null,
+       meaning:"recorded_amounts_for_unique_declared_same_calendar_references_only_not_profit_or_balance"},
+     externalCommitments:{status:"unknown"}};
+   const changed=fields.some(k=>before[k]!==after[k]);
+   const itineraryImpact=(area:string,kinds:string[],check:string)=>{
+     const matching=it.status==="read"?it.items.filter((i:any)=>kinds.some(k=>Object.hasOwn(i.kind,k))):[];
+     const matchingLinks=links.filter(l=>matching.some((i:any)=>i.id===l.itemId));
+     const readLinks=matchingLinks.filter(l=>l.status==="read");
+     return {area,check,coverage:it.status!=="read"?"unavailable":matching.length===readLinks.length?"read":"partial",
+       observedItineraryItems:it.status==="read"?matching.length:null,
+       examinedLinkRecords:it.status==="read"?readLinks.length:null,
+       itemsWithDeclaredCommitmentRefs:it.status==="read"&&(matching.length===0||readLinks.length>0)?readLinks.filter(l=>l.links&&["reservationRef","resourceReservationRefs","serviceAgreementRef","voucherRefs"].some(k=>referenceIds([l],k).length>0)).length:null,
+       meaning:"declared_links_only_not_confirmed_capacity_or_commitment"};
+   };
+   const impact={status:changed?"manual_review_required":"no_count_change",totalDelta:base.totalDelta,
+     reviewChecklist:changed?[
+       itineraryImpact("accommodation",["accommodation"],"Confirm room allocation, room sharing and supplier amendment terms."),
+       itineraryImpact("meal",["meal"],"Confirm meal counts, dietary needs and restaurant commitments."),
+       itineraryImpact("transport",["transport"],"Confirm seat and luggage capacity, vehicle and driver allocation."),
+       itineraryImpact("admission_activity",["admission","activity"],"Confirm ticket categories, capacity and cancellation terms."),
+       {area:"staff",coverage:staff.status,observedAssignments:staff.items?.length??null,check:"Confirm guide/driver staffing and coverage."},
+       {area:"bookings",coverage:bookingStatus,observedRecords:bookingSummary.observedRecords,check:"Review existing booking bindings, seat status and any external bookings."},
+       {area:"finance",coverage:financeStatus,check:"Reconcile issued invoices, recorded payments, expenses and supplier terms before quoting any adjustment."}
+     ]:[],automaticAdjustments:[],capacityVerified:false,financialAdjustmentCalculated:false};
    const latest=await revision(true);if(latest.revision!==rev.revision||json(latest.tour)!==json(original))mismatch();
-   // The advisory fingerprint covers exactly observed scope/plan/evidence,
-   // not the future state or unknown children. Do not include volatile
-   // observation time. No native operation ID or executable manifest.
-   const fingerprint=createHash("sha256").update(json({version:1,calendar,id,subject,revision:rev.revision,original,target,
-     occurrenceEvidence:oc,itineraryEvidence:it,staffEvidence:staff,resourceEvidence:resources,commerceEvidence:links,dependencies})).digest("hex");
+   // Version 2 invalidates earlier narrow previews. The fingerprint covers
+   // bounded observed evidence, excludes volatile booking observation time,
+   // and is not an executable manifest.
+   const fingerprint=createHash("sha256").update(json({version:2,calendar,id,subject,revision:rev.revision,original,target,
+     occurrenceEvidence:oc,itineraryEvidence:it,staffEvidence:staff,resourceEvidence:resources,commerceEvidence:links,
+     bookingEvidence,suppliers,financialRecords,dependencies,impact})).digest("hex");
    let status="review_required",reason="pilot_read_checks_observed";
    if(original.status!=="draft"){status="blocked";reason="native_draft_only";}
    else if(oc.status!=="read"){status="unavailable";reason="canonical_occurrences_unavailable";}
@@ -292,7 +375,7 @@ export async function readTourV2(actors:TourV2Actors,operation:string,args:Recor
    else if(fields.every(k=>before[k]===after[k])){status="no_change";reason="absolute_targets_equal_current_counts";}
    const eligibility={status,reason};
    if(args.expectedPreviewFingerprint!==undefined&&args.expectedPreviewFingerprint!==fingerprint){status="stale_review";reason="observed_preview_changed";}
-   data={...base,status,reason,eligibility,revision:String(rev.revision),previewFingerprint:fingerprint,dependencies,
+   data={...base,status,reason,eligibility,revision:String(rev.revision),previewFingerprint:fingerprint,previewEvidenceVersion:2,dependencies,impact,
      nextAction:"human_review_only_no_execution",limitations:["Native update authority not established by this read.","Observed dependencies are bounded and non-atomic; missing, partial and denied sections are unknown.","No occurrence does not prove no supplier, booking, financial or out-of-band commitment.","No write, approval, journal, operation ID or transaction was created."]};
    break;
  }

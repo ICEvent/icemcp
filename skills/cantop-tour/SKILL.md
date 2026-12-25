@@ -184,9 +184,13 @@ people", clarify the passenger category and read the native current counts
 before calculating an absolute target. Never use an Event ID or a V1
 fallback. This tool requires fresh V6 read consent; older V5 canonical reads
 are preserved. Show before/after/delta, native revision, draft/occurrence
-constraints and incomplete dependency coverage. Bookings and finance are
-not examined by the preview; read them separately as authorized. Do not
-infer supplier availability or payment state. The optional
+constraints and incomplete dependency coverage. Phase 15B includes bounded
+booking, supplier, invoice and payment evidence and a category-specific
+review checklist. Show records and coverage separately from predicted impacts.
+Do not infer supplier availability, distinct passenger counts, settlement,
+refunds, cost changes or external commitments. Expenses have no verified
+canonical reference; do not infer zero expenses. Recorded amounts are grouped
+by currency, decimal scale and lifecycle/state, not a net balance. The optional
 `expectedPreviewFingerprint` detects changed observed evidence, not an
 atomic dependency snapshot, approval or execution token. If stale, obtain
 a new preview and ask the user to review. No approval, operation ID, journal,

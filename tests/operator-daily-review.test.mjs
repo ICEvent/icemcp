@@ -23,7 +23,7 @@ function fixture(overrides={}){
   if(name==='icevent_private_tour_business_context_v2')return context(q.id);
   if(name==='icevent_private_finance_followup_review')return finance(q,q.page==='0'?[q.kind==='receivable'?invoice:expense]:[]);
   if(name==='icevent_private_todos'){
-   if(q.page!=='0')return [];
+   if(q.page!=='1')return [];
    return q.status==='0'?[todo('0',{todo:'Review incomplete itinerary (Tour V2 #7)',description:'Review Tour V2 #7. Evidence: '+hash,tags:['tour-v2-followup']}),
     todo('1',{todo:'Review overdue receivable',description:'Review invoice INV-1 in authorized Ledger. Evidence: '+hash,tags:['finance-followup']}),
     todo('2',{todo:'Review overdue receivable',description:'Review invoice INV-1 in authorized Ledger. Evidence: '+hash}),

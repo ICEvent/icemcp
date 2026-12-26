@@ -1,3 +1,5 @@
+import {assignedTodoProgressTool,assignedTodoChangeArguments} from "./assignedTodoWriteTool.js";
+import {assignedTodoOperations} from "./assignedTodo.js";
 import {operatorDailyReviewTool,reviewOperatorDailyPage} from "./operatorDailyReview.js";
 import {followupReviewTool,reviewTourFollowupPage} from "./tourFollowupReview.js";
 import {tourV2Operations} from "./tourV2Reads.js";
@@ -56,18 +58,21 @@ export function toText(value: unknown): string {
   return JSON.stringify(serialize(value), null, 2);
 }
 
-const remoteOnlyReads = new Set([...tourV2Operations.map(op=>"icevent_private_"+op),...extraFinanceDefinitions.map(t=>"icevent_private_"+t[0]),"icevent_private_"+tourContextOperation,"icevent_private_"+tourAuditOperation,"icevent_private_"+tourChangeOperation,"icevent_private_"+tourTransactionOperation]);
+const remoteOnlyReads = new Set([...assignedTodoOperations.map(op=>"icevent_private_"+op),...tourV2Operations.map(op=>"icevent_private_"+op),...extraFinanceDefinitions.map(t=>"icevent_private_"+t[0]),"icevent_private_"+tourContextOperation,"icevent_private_"+tourAuditOperation,"icevent_private_"+tourChangeOperation,"icevent_private_"+tourTransactionOperation]);
 const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_event", "icevent_get_registration_status"]);
 
 export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof privateReader>): Server {
   publicOnly = publicOnly || process.env.MCP_PUBLIC_ONLY === "true" || process.env.VERCEL_PROJECT_NAME === "icemcp-public";
   const remoteReadOnly = !!reader && "remoteReadOnly" in reader && reader.remoteReadOnly === true;
+  // No production reader sets this isolated capability. It must come from a
+  // trusted server-side Todo-only permission adapter, never MCP arguments.
+  const assignedTodoWriter=remoteReadOnly&&reader&&"remoteAssigneeTodoWrite" in reader&&reader.remoteAssigneeTodoWrite===true&&"assigneeTodoWrite" in reader&&typeof reader.assigneeTodoWrite==="function"?reader.assigneeTodoWrite:undefined;
   const remoteEventWrite=remoteReadOnly&&!!reader&&"remoteEventWrite" in reader&&reader.remoteEventWrite===true;
   const eventWriteCalendar=remoteReadOnly&&reader&&"remoteEventWriteCalendar" in reader&&typeof reader.remoteEventWriteCalendar==="string"?reader.remoteEventWriteCalendar:undefined;
   const eventWriteChallenge=remoteReadOnly&&reader&&"remoteEventWriteChallenge" in reader&&typeof reader.remoteEventWriteChallenge==="string"?reader.remoteEventWriteChallenge:undefined;
   const discoverEventWrite=remoteEventWrite||!!(eventWriteCalendar&&eventWriteChallenge);
   const compatibilityTools=componentTools.filter(t=>!privateTools.some(p=>p.name===t.name));
-  const remoteTools = new Set([...compatibilityTools.map(t=>t.name),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,operatorDailyReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
+  const remoteTools = new Set([...compatibilityTools.map(t=>t.name),...(assignedTodoWriter?[assignedTodoProgressTool.name]:[]),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,operatorDailyReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
   const server = new Server(
     {
       name: "icemcp",
@@ -84,7 +89,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
+      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,...(assignedTodoWriter?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -325,6 +330,13 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       }
       try { return {content:[{type:"text",text:toText(await reader(name,a))}]}; }
       catch { return {content:[{type:"text",text:isEventWriteTool(name)?"Event write unavailable or outcome uncertain. Read the current calendar or event before considering another request; never retry automatically.":"Event unavailable. Check arguments, access and service availability."}],isError:true}; }
+    }
+    if (name === assignedTodoProgressTool.name) {
+      if (!assignedTodoWriter || publicOnly || !remoteReadOnly) return {content:[{type:"text",text:"Tool not available"}],isError:true};
+      let command;
+      try{command=assignedTodoChangeArguments(a)}catch{return {content:[{type:"text",text:"Invalid assigned Todo request."}],isError:true}}
+      try{return {content:[{type:"text",text:toText(await assignedTodoWriter(command))}]};}
+      catch{return {content:[{type:"text",text:"Assigned Todo update unavailable or unconfirmed. Do not retry automatically; read current Todo."}],isError:true};}
     }
     if (name === operatorDailyReviewTool.name) {
       if (!reader || !remoteReadOnly || publicOnly) return {content:[{type:"text",text:"Tool not available"}],isError:true};

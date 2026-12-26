@@ -16,7 +16,7 @@ const integer=(x:unknown)=>/^(0|[1-9][0-9]{0,79})$/.test(text(x));
 const date=(x:unknown)=>integer(x)&&BigInt(text(x))<=maxDate;
 const status=(x:any,allowed:string[])=>x&&typeof x==="object"&&Object.keys(x).length===1&&allowed.includes(Object.keys(x)[0])&&x[Object.keys(x)[0]]===null?Object.keys(x)[0]:fail();
 const initial:Continuation={tour:"0",receivable:"0:0",payable:"0:0",todoNew:"0",todoProgress:"0"};
-const pageToken="^(0|[1-9][0-9]?|100)$",financeToken="^(0|[1-9][0-9]?|100):(0|[1-9]|1[0-9])$";
+const pageToken="^(0|[1-9][0-9]?)$",financeToken="^(0|[1-9][0-9]?|100):(0|[1-9]|1[0-9])$";
 const tokenSchema=(pattern:string)=>({anyOf:[{type:"string",pattern},{type:"null"}]});
 export const operatorDailyReviewTool={
  name:"icevent_private_operator_daily_review",
@@ -143,7 +143,7 @@ function matchTodo(row:any):string|null{
  return null;
 }
 async function todoPage(q:ReturnType<typeof parse>["q"],source:"todoNew"|"todoProgress",token:string,reader:Reader):Promise<Page>{
- const raw=await reader("icevent_private_todos",{calendar:q.calendar,status:source==="todoNew"?"0":"1",page:token});
+ const raw=await reader("icevent_private_todos",{calendar:q.calendar,status:source==="todoNew"?"0":"1",page:String(Number(token)+1)});
  if(!Array.isArray(raw)||raw.length>100)fail();
  const todos:TodoMatch[]=[];const seen=new Set<string>();
  for(const row of raw){
@@ -157,7 +157,7 @@ async function todoPage(q:ReturnType<typeof parse>["q"],source:"todoNew"|"todoPr
   const possibleFindingKey=matchTodo(row);
   todos.push({id,key:possibleFindingKey,item:{key:JSON.stringify(["todo",id]),source,recordId:id,code:"open_todo",title:row.todo.slice(0,300),priority,dueAt,timeBasis:dueAt===null?"unknown":"todo_due",assignee:row.assignee.slice(0,256),taskStatus,...(possibleFindingKey?{possibleFindingKey}:{})}});
  }
- return {items:[],todos,records:raw.length,unknown:0,next:raw.length&&token!=="100"?String(Number(token)+1):null,coverage:raw.length===0?"empty_page":token==="100"?"page_limit_reached":"bounded_visible_records"};
+ return {items:[],todos,records:raw.length,unknown:0,next:raw.length&&token!=="99"?String(Number(token)+1):null,coverage:raw.length===0?"empty_page":token==="99"?"page_limit_reached":"bounded_visible_records"};
 }
 const order:Record<Priority,number>={urgent:0,soon:1,verify:2,routine:3};
 export async function reviewOperatorDailyPage(args:Record<string,unknown>,reader:Reader,timeoutMs=40000){

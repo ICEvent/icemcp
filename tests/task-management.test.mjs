@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
+import {createMcpServer} from '../dist/createServer.js';
+import {iceauthReader} from '../dist/iceauthReader.js';
+import {taskTools} from '../dist/taskTools.js';
+const name='icevent_private_create_todo_with_subs';
+const args={calendar:'682',title:'1226SYB26 出团跟进',description:'',priority:'high',dueDate:'0',requestId:randomUUID(),confirmed:true,subs:['核实人数']};
+async function connect(t,options={},publicOnly=false){
+ const calls=[];
+ const reader=iceauthReader({issuer:'https://example.org',key:'A'.repeat(43),token:'test',resources:['calendar:682'],fetcher:async(url,init)=>{
+  calls.push([url,JSON.parse(init.body)]);
+  return Response.json({result:{status:'saved',todoId:'1',subTodoIds:['2']}});
+ },...options});
+ const server=createMcpServer(publicOnly,reader),client=new Client({name:'test',version:'1'});
+ const [left,right]=InMemoryTransport.createLinkedPair();
+ await server.connect(left);await client.connect(right);
+ t.after(async()=>{await client.close();await server.close()});
+ return {client,calls,names:(await client.listTools()).tools.map(t=>t.name)};
+}
+test('default off and public isolation',async t=>{
+ for(const r of [await connect(t),await connect(t,{taskCalendar:'682',allowTaskWrite:true},true)])
+  assert.ok(!r.names.includes(name));
+});
+test('separate consent challenge, no writes on read grant',async t=>{
+ const {client,calls,names}=await connect(t,{taskCalendar:'682',taskChallenge:'Bearer scope="icevent.read icevent.todo.manage"'});
+ assert.ok(names.includes(name));assert.ok(names.includes('icevent_private_calendar_todos'));assert.ok(names.includes('icevent_private_get_todo'));
+ const result=await client.callTool({name,arguments:args});
+ assert.ok(result.isError);assert.ok(result._meta['mcp/www_authenticate']);assert.equal(calls.length,0);
+});
+test('remote MCP validates and dispatches all three operations',async t=>{
+ const {client,calls,names}=await connect(t,{taskCalendar:'682',allowTaskWrite:true});
+ for(const bad of [{calendar:'42'},{confirmed:false},{ispublic:true},{priority:'critical'}])
+  assert.ok((await client.callTool({name,arguments:{...args,...bad}})).isError);
+ assert.equal(calls.length,0);
+ const {subs,...fields}=args;
+ const expected={id:'1',expectedTitle:args.title,expectedStatus:'new',calendar:'682',requestId:randomUUID(),confirmed:true};
+ const commands=[args,{...fields,...expected},{...expected,requestId:randomUUID(),status:'done'}];
+ for(const [i,tool] of taskTools.entries()){
+  assert.ok(names.includes(tool.name));
+  const result=await client.callTool({name:tool.name,arguments:commands[i]});
+  assert.match(result.content[0].text,/saved/);
+  const {calendar,...input}=commands[i];
+  assert.deepEqual(calls[i],['https://example.org/internal/task-write',{calendar,operation:tool.name.slice(16),input}]);
+ }
+});

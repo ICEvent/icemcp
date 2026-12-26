@@ -1,0 +1,10 @@
+# Private task management
+
+Deploy the matching ICEAuth version first. Both releases default to disabled. Use a dedicated OAuth client with a single calendar. In ICEAuth add icevent.todo.manage to that client's ICEAUTH_CLIENTS scopes alongside icevent.read. Configure ICEAUTH_TASK_WRITE_ENABLED=true, ICEAUTH_TASK_WRITE_CLIENT_ID and ICEAUTH_TASK_WRITE_CALENDAR. Configure matching ICEVENT_TASK_WRITE_ENABLED=true, ICEVENT_TASK_WRITE_CLIENT_ID and ICEVENT_TASK_WRITE_CALENDAR in icemcp. Retain existing remote read, token, issuer, service and delegation settings. Disable either flag to stop new writes.
+
+Refresh tool discovery and obtain fresh consent for icevent.read icevent.todo.manage with only calendar:682 for Cantop. Multi-calendar grants cannot write. Check editor/admin membership and the native calendar capabilities. The existing subtask and assignee grants cannot authorize management.
+
+1. Inspect icevent_private_calendar_todos for new, progress and done. Review matches via icevent_private_get_todo.
+2. Present calendar, title, description, priority, due date and children for explicit confirmation. Use one icevent_private_create_todo_with_subs per group. Send confirmed=true only after approval. This flag records caller intent and is not a signed business approval. Use a distinct UUID v4 for each operation.
+3. Only saved indicates verified success. Record todoId and subTodoIds. On duplicate, conflict, timeout or unconfirmed, re-read before any operator decision. Never retry automatically. Active claims in the existing ICP grant store last 15 minutes. Name checks cover visible root tasks, capped at 40 pages per status. No guarantee against concurrent edits from another application.
+4. For icevent_private_update_todo and icevent_private_change_todo_status pass the latest expectedTitle and expectedStatus. Only private unassigned ordinary tasks owned by the caller with zero bounty are eligible. Existing native updates do not support atomic compare-and-set. No deletes, delegated assignments or changes to tour records.

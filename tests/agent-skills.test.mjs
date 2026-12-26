@@ -5,10 +5,11 @@ import {privateTools} from '../dist/readDispatcher.js';
 import {eventDetailTool,eventWriteTools} from '../dist/eventTools.js';
 import {compareDraftTool} from '../dist/tourDraftCompare.js';
 import {validateDraftTool} from '../dist/tourDraftTool.js';
+import {followupReviewTool} from '../dist/tourFollowupReview.js';
 import {calendarDiscoveryTool} from '../dist/iceauthReader.js';
 const read=name=>readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.url),'utf8');
 const general=read('icevent'),tour=read('cantop-tour');
-const tools=[calendarDiscoveryTool,...privateTools,eventDetailTool];
+const tools=[calendarDiscoveryTool,...privateTools,eventDetailTool,followupReviewTool];
 test('skills have matching portable metadata',()=>{
  for(const name of ['icevent','cantop-tour','icevent-audit','icevent-events','icevent-components','icevent-finance']){
   const source=read(name);
@@ -18,10 +19,10 @@ test('skills have matching portable metadata',()=>{
 test('general skill references exactly the private data read tools',()=>{
  const names=[...new Set(general.match(/icevent_private_[a-z0-9_]+/g))].sort();
  assert.deepEqual(names,tools.map(t=>t.name).sort());
- assert.equal(tools.length,60);
+ assert.equal(tools.length,61);
 });
 test('documented data tool arguments match live schemas',()=>{
- for(const tool of privateTools){
+ for(const tool of [...privateTools,followupReviewTool]){
   const row=general.split('\n').find(line=>line.startsWith('| '+tool.name+' |'));
   assert.ok(row,tool.name);
   assert.ok(tool.inputSchema.required.includes('calendar'));

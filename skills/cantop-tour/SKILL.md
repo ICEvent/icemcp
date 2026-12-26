@@ -25,8 +25,15 @@ Output a clearly labelled UNSAVED DRAFT. No upload-to-calendar, proposal submiss
 
 ## Tour V2 follow-up list — read-only MVP
 
-When staff ask which tours need attention, discover the authorized Calendar,
-then list canonical V2 Tours using `icevent_private_tours_v2`. Continue using
+When staff ask which tours need attention, discover the authorized Calendar.
+If available, use `icevent_private_tour_followup_review_v2` with the explicit
+UTC Unix-second start/end (start inclusive, end exclusive). It returns up to
+three Tours per page and an exclusive nextCursor. Continue until null, and
+report any unavailable Tours, undated Tours and incomplete coverage. Its
+initial deterministic suggestions cover no visible scheduled departures
+and empty visible itinerary. Other operational areas still require the
+business context reads below. Suggestions remain unsaved; no MCP Todo write
+capability is added. If this tool is unavailable, list canonical V2 Tours using `icevent_private_tours_v2`. Continue using
 the last returned V2 ID as the exclusive cursor; disclose any page or time
 limit, and never infer a date from Tour creation or update timestamps. If no
 date range is provided, ask for one rather than silently excluding tours.

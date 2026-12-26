@@ -25,6 +25,7 @@ Use the connected ICEvent Private MCP server (https://icemcp-private.vercel.app/
 | icevent_private_tours_v2 | cursor optional, limit optional 1–50 |
 | icevent_private_tour_v2 | id from V2 list |
 | icevent_private_tour_business_context_v2 | id |
+| icevent_private_tour_followup_review_v2 | start, end (UTC Unix seconds), cursor optional, limit optional 1–3 |
 | icevent_private_tour_revision_v2 | id |
 | icevent_private_tour_occurrences_v2 | id, cursor?, limit? |
 | icevent_private_tour_bookings_v2 | id, occurrenceId, cursor?, limit? |

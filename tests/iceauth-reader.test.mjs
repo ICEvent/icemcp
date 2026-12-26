@@ -33,7 +33,7 @@ test('remote MCP exposes scoped data tools, backward-compatible components, draf
  try{
   await server.connect(a);await client.connect(b);
   const {tools}=await client.listTools();
-  assert.deepEqual(tools.map(t=>t.name).sort(),[...new Set([...privateTools.map(t=>t.name),...componentTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records','icevent_private_compare_tour_draft','icevent_private_get_event'])].sort());
+  assert.deepEqual(tools.map(t=>t.name).sort(),[...new Set([...privateTools.map(t=>t.name),...componentTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records','icevent_private_compare_tour_draft','icevent_private_get_event','icevent_private_tour_followup_review_v2'])].sort());
   for(const name of ['icevent_private_preview_tour_v1','icevent_private_propose_tour_v1','oneblock_get_profile','icevent_list_public_events'])assert.equal((await client.callTool({name,arguments:{}})).isError,true);
   assert.notEqual((await client.callTool({name:'icevent_private_activities',arguments:{calendar:'682'}})).isError,true);
  }finally{await client.close();await server.close()}
@@ -131,4 +131,40 @@ test('workflow preview is private remote only and forwards exact read arguments'
   try{await server.connect(a);await client.connect(b);assert.equal((await client.listTools()).tools.some(t=>t.name===name),visible);assert.equal(Boolean((await client.callTool({name,arguments:args})).isError),!visible)}finally{await client.close();await server.close()}
  }
  assert.equal(calls,1);
+});
+
+test('follow-up MCP aggregates authorized V2 reads and returns unsaved tasks only',async()=>{
+ const calls=[];
+ const reader=setup(async(url,opts)=>{
+  assert.equal(url,issuer+'/internal/read');const request=JSON.parse(opts.body);calls.push(request);
+  assert.equal(request.calendar,'682');
+  if(request.operation==='tours_v2')return Response.json({result:[{id:'7',calendar:'682'},{id:'8',calendar:'682'},{id:'9',calendar:'682'}]});
+  assert.equal(request.operation,'tour_business_context_v2');
+  const id=request.input.id;
+  if(id==='9')return Response.json({},{status:403});
+  return Response.json({result:{calendar:'682',tourId:id,resourceId:'tour:v2:'+id,readOnly:true,executionAllowed:false,tour:{id,calendar:'682',status:'draft',title:'Tour '+id},revision:{status:'read',value:'1'},
+    occurrences:{status:'read',items:id==='7'?[{id:'1',status:'scheduled',start:'200',timezone:'UTC'}]:[]},itinerary:{status:'read',days:[],items:[]}}});
+ });
+ const server=createMcpServer(false,reader),client=new Client({name:'test',version:'1'}),[a,b]=InMemoryTransport.createLinkedPair();
+ try{
+  await server.connect(a);await client.connect(b);
+  const name='icevent_private_tour_followup_review_v2',args={calendar:'682',start:'100',end:'300'};
+  const tool=(await client.listTools()).tools.find(t=>t.name===name);assert.equal(tool.annotations.readOnlyHint,true);
+  const r=await client.callTool({name,arguments:args});assert.notEqual(r.isError,true);
+  const data=JSON.parse(r.content[0].text);assert.equal(data.nextCursor,'9');assert.equal(data.tasksPersisted,false);assert.equal(data.executionAllowed,false);
+  assert.deepEqual(data.tours.map(t=>t.selection),['in_window','undated','unavailable']);
+  assert.deepEqual(data.tours[0].findings.map(t=>t.code),['itinerary_incomplete']);
+  assert.deepEqual(data.tours[1].findings.map(t=>t.code),['departure_unknown','itinerary_incomplete']);
+  assert.equal((await client.callTool({name,arguments:{...args,calendar:'999'}})).isError,true);
+  assert.equal((await client.callTool({name,arguments:{...args,create:true}})).isError,true);
+  assert.equal(calls.length,4);
+ }finally{await client.close();await server.close()}
+});
+test('follow-up tool is hidden and denied on public or non-remote reader',async()=>{
+ for(const publicOnly of [true,false]){
+  const server=createMcpServer(publicOnly,async()=>assert.fail('unexpected read')),client=new Client({name:'test',version:'1'}),[a,b]=InMemoryTransport.createLinkedPair();
+  try{await server.connect(a);await client.connect(b);const name='icevent_private_tour_followup_review_v2';
+   assert.ok(!(await client.listTools()).tools.some(t=>t.name===name));assert.equal((await client.callTool({name,arguments:{calendar:'682',start:'100',end:'300'}})).isError,true);
+  }finally{await client.close();await server.close()}
+ }
 });

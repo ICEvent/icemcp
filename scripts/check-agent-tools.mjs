@@ -33,10 +33,10 @@ export async function checkAgentTools(client,{calendar,tourId,draft=syntheticDra
   assert.equal(r.content.length,1);assert.equal(r.content[0].type,'text');
   return JSON.parse(r.content[0].text);
  };
- const expected=[...new Set([...privateTools.map(t=>t.name),...componentTools.map(t=>t.name),...['calendars','validate_tour_draft','audit_records','compare_tour_draft','get_event'].map(n=>prefix+n)])].sort();
+ const expected=[...new Set([...privateTools.map(t=>t.name),...componentTools.map(t=>t.name),...['calendars','validate_tour_draft','audit_records','compare_tour_draft','get_event','tour_followup_review_v2'].map(n=>prefix+n)])].sort();
  const tools=(await client.listTools()).tools;
  assert.deepEqual(tools.map(t=>t.name).sort(),expected);
- for(const name of ['validate_tour_draft','audit_records','compare_tour_draft']){
+ for(const name of ['validate_tour_draft','audit_records','compare_tour_draft','tour_followup_review_v2']){
   const t=tools.find(t=>t.name===prefix+name);assert.equal(t.annotations?.readOnlyHint,true);
  }
  log('PASS '+expected.length+' private read-only tools discovered');

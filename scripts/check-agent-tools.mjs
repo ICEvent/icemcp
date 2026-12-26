@@ -33,10 +33,10 @@ export async function checkAgentTools(client,{calendar,tourId,draft=syntheticDra
   assert.equal(r.content.length,1);assert.equal(r.content[0].type,'text');
   return JSON.parse(r.content[0].text);
  };
- const expected=[...new Set([...privateTools.map(t=>t.name),...componentTools.map(t=>t.name),...['calendars','validate_tour_draft','audit_records','compare_tour_draft','get_event','tour_followup_review_v2'].map(n=>prefix+n)])].sort();
+ const expected=[...new Set([...privateTools.map(t=>t.name),...componentTools.map(t=>t.name),...['calendars','validate_tour_draft','audit_records','compare_tour_draft','get_event','tour_followup_review_v2','operator_daily_review'].map(n=>prefix+n)])].sort();
  const tools=(await client.listTools()).tools;
  assert.deepEqual(tools.map(t=>t.name).sort(),expected);
- for(const name of ['validate_tour_draft','audit_records','compare_tour_draft','tour_followup_review_v2']){
+ for(const name of ['validate_tour_draft','audit_records','compare_tour_draft','tour_followup_review_v2','operator_daily_review']){
   const t=tools.find(t=>t.name===prefix+name);assert.equal(t.annotations?.readOnlyHint,true);
  }
  log('PASS '+expected.length+' private read-only tools discovered');
@@ -58,6 +58,9 @@ export async function checkAgentTools(client,{calendar,tourId,draft=syntheticDra
  const denied=await tool('compare_tour_draft',{calendar:calendar==='1'?'2':'1',id:tourId??'1',draft});
  assert.equal(denied.isError,true);
  log('PASS comparison rejects unauthorized calendar');
+ const deniedDaily=await tool('operator_daily_review',{calendar:calendar==='1'?'2':'1',start:'100',end:'200',financeStart:'100',financeEnd:'200',asOf:'200',horizonDays:'7'});
+ assert.equal(deniedDaily.isError,true);
+ log('PASS operator review rejects unauthorized calendar');
  if(!tourId){
   log('SKIP selected Tour V1 comparison: provide --tour-id=EVENT_ID');
   return {comparison:'skipped'};

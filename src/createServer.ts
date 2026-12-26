@@ -1,3 +1,4 @@
+import {operatorDailyReviewTool,reviewOperatorDailyPage} from "./operatorDailyReview.js";
 import {followupReviewTool,reviewTourFollowupPage} from "./tourFollowupReview.js";
 import {tourV2Operations} from "./tourV2Reads.js";
 import {tourTransactionOperation} from "./tourTransactionPreflight.js";
@@ -66,7 +67,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   const eventWriteChallenge=remoteReadOnly&&reader&&"remoteEventWriteChallenge" in reader&&typeof reader.remoteEventWriteChallenge==="string"?reader.remoteEventWriteChallenge:undefined;
   const discoverEventWrite=remoteEventWrite||!!(eventWriteCalendar&&eventWriteChallenge);
   const compatibilityTools=componentTools.filter(t=>!privateTools.some(p=>p.name===t.name));
-  const remoteTools = new Set([...compatibilityTools.map(t=>t.name),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
+  const remoteTools = new Set([...compatibilityTools.map(t=>t.name),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,operatorDailyReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
   const server = new Server(
     {
       name: "icemcp",
@@ -83,7 +84,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,calendarDiscoveryTool,followupReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
+      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -324,6 +325,11 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       }
       try { return {content:[{type:"text",text:toText(await reader(name,a))}]}; }
       catch { return {content:[{type:"text",text:isEventWriteTool(name)?"Event write unavailable or outcome uncertain. Read the current calendar or event before considering another request; never retry automatically.":"Event unavailable. Check arguments, access and service availability."}],isError:true}; }
+    }
+    if (name === operatorDailyReviewTool.name) {
+      if (!reader || !remoteReadOnly || publicOnly) return {content:[{type:"text",text:"Tool not available"}],isError:true};
+      try {return {content:[{type:"text",text:toText(await reviewOperatorDailyPage(a,reader))}]};}
+      catch {return {content:[{type:"text",text:"Operator review unavailable. Check arguments, calendar access and service availability."}],isError:true};}
     }
     if (name === followupReviewTool.name) {
       if (!reader || !remoteReadOnly || publicOnly) return {content:[{type:"text",text:"Tool not available"}],isError:true};

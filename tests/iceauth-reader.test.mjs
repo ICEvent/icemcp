@@ -33,7 +33,7 @@ test('remote MCP exposes scoped data tools, backward-compatible components, draf
  try{
   await server.connect(a);await client.connect(b);
   const {tools}=await client.listTools();
-  assert.deepEqual(tools.map(t=>t.name).sort(),[...new Set([...privateTools.map(t=>t.name),...componentTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records','icevent_private_compare_tour_draft','icevent_private_get_event','icevent_private_tour_followup_review_v2'])].sort());
+  assert.deepEqual(tools.map(t=>t.name).sort(),[...new Set([...privateTools.map(t=>t.name),...componentTools.map(t=>t.name),'icevent_private_calendars','icevent_private_validate_tour_draft','icevent_private_audit_records','icevent_private_compare_tour_draft','icevent_private_get_event','icevent_private_tour_followup_review_v2','icevent_private_operator_daily_review'])].sort());
   for(const name of ['icevent_private_preview_tour_v1','icevent_private_propose_tour_v1','oneblock_get_profile','icevent_list_public_events'])assert.equal((await client.callTool({name,arguments:{}})).isError,true);
   assert.notEqual((await client.callTool({name:'icevent_private_activities',arguments:{calendar:'682'}})).isError,true);
  }finally{await client.close();await server.close()}

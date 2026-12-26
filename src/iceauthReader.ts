@@ -9,7 +9,7 @@ export const calendarDiscoveryTool = {
 export function iceauthReader({issuer,key,token,resources,allowEventWrite=false,eventWriteCalendar,eventWriteChallenge,fetcher=fetch}:{issuer:string;key:string;token:string;resources:string[];allowEventWrite?:boolean;eventWriteCalendar?:string;eventWriteChallenge?:string;fetcher?:typeof fetch}){
  const url=new URL(issuer);
  if(url.protocol!=="https:"||url.origin!==issuer||!/^[A-Za-z0-9_-]{43}$/.test(key)||Buffer.from(key,"base64url").toString("base64url")!==key)throw Error("Unavailable");
- return Object.assign(async(name:string,args:Record<string,unknown>)=>{
+ return Object.assign(async(name:string,args:Record<string,unknown>,signal?:AbortSignal)=>{
   const discovery=name===calendarDiscoveryTool.name;
   const eventDetail=name===eventDetailTool.name, eventWrite=isEventWriteTool(name);
   if(eventWrite&&(!allowEventWrite||(eventWriteCalendar!==undefined&&args?.calendar!==eventWriteCalendar)))throw Error("Unavailable");
@@ -22,7 +22,7 @@ export function iceauthReader({issuer,key,token,resources,allowEventWrite=false,
   let stage="fetch";
   const started=Date.now();
   try{
-   const response=await fetcher(issuer+(eventWrite?"/internal/event-write":"/internal/read"),{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar:discovery?null:calendar,operation:name.slice("icevent_private_".length),input})});
+   const response=await fetcher(issuer+(eventWrite?"/internal/event-write":"/internal/read"),{method:"POST",redirect:"error",cache:"no-store",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(55000)]):AbortSignal.timeout(55000),headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar:discovery?null:calendar,operation:name.slice("icevent_private_".length),input})});
    if(!response.ok){stage="http_"+response.status;throw Error();}
    stage="response";
    const data=await response.json();

@@ -26,6 +26,7 @@ Use the connected ICEvent Private MCP server (https://icemcp-private.vercel.app/
 | icevent_private_tour_v2 | id from V2 list |
 | icevent_private_tour_business_context_v2 | id |
 | icevent_private_tour_followup_review_v2 | start, end (UTC Unix seconds), cursor optional, limit optional 1–3 |
+| icevent_private_operator_daily_review | start, end, financeStart, financeEnd, asOf, horizonDays (7/30), continuation optional |
 | icevent_private_tour_revision_v2 | id |
 | icevent_private_tour_occurrences_v2 | id, cursor?, limit? |
 | icevent_private_tour_bookings_v2 | id, occurrenceId, cursor?, limit? |
@@ -89,7 +90,7 @@ For Todos status is 0=new, 1=progress, 2=done; type 0=task, 1=issue, 2=idea, 3=t
 
 Category counts and IDs are derived only from visible calendar notes, with 0 meaning uncategorized; they do not identify personal category names or hierarchy. Search contacts uses calendar scope only and never an account-wide search; query is nonblank text up to 200 characters. SubTodo reads direct legacy children only. Note metadata may be null; linked Event reads require same-calendar and explicit note relationship. Contract detail excludes signatures and party contact details. Booking settings and occupied intervals are separate informational reads; do not promise that an unoccupied interval can be booked or treat an absent configuration as availability.
 
-Daily operator review: combine authorized Tour V2 follow-up with receivable and payable finance follow-up for the same Calendar. Report a single prioritized unsaved checklist, with source IDs and distinct unknown coverage; never claim tasks were persisted by MCP. Review overdue verified receivables and urgent departure findings first.
+Daily operator review: use icevent_private_operator_daily_review for the selected authorized Calendar. Set start/end to the departure window, financeStart/financeEnd to an explicit Ledger record-date window (include older intervals when checking arrears), asOf to current UTC Unix seconds, horizonDays to 7 or 30. Omit continuation initially; pass nextContinuation unchanged in subsequent calls with the same window. Merge stable item keys across pages and use possibleFindingKey to link tagged Todos on different pages; conflicting snapshots require recheck. Report unavailable, page-limited, skipped and unknown coverage separately; do not automatically retry unavailable sources. Existing Todo links are visible template matches only, not proof of durable persistence or absence of other tasks. Calendar Todos may belong to other operators. Do not save, approve, contact customers or mutate records. Review overdue verified receivables and urgent departures first, and explain that Expense due dates/balances remain unknown.
 
 Finance: see icevent-finance skill. Ledger date windows are UTC Unix seconds with end exclusive; page 0 maps to native page 1. For filtered queries keep planKind and planId together; valid planKind is event or todo. Billing/expense totals represent recorded amounts, not profit, tax liability, cash flow or outstanding amounts. Print returns self-contained HTML, not an actual print job; never issue or send an invoice. Use private local output and don’t send invoice data to unrelated services.
 

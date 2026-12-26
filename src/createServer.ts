@@ -1,3 +1,4 @@
+import {privateTodoCommentTools,privateTodoCommentListTool,privateTodoCommentAppendTool,privateTodoCommentArguments} from "./privateTodoCommentTools.js";
 import {assignedTodoProgressTool,assignedTodoChangeArguments} from "./assignedTodoWriteTool.js";
 import {assignedTodoOperations} from "./assignedTodo.js";
 import {operatorDailyReviewTool,reviewOperatorDailyPage} from "./operatorDailyReview.js";
@@ -69,12 +70,18 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   const todoWriteCalendar=remoteReadOnly&&reader&&"remoteTodoWriteCalendar" in reader&&typeof reader.remoteTodoWriteCalendar==="string"?reader.remoteTodoWriteCalendar:undefined;
   const todoWriteChallenge=remoteReadOnly&&reader&&"remoteTodoWriteChallenge" in reader&&typeof reader.remoteTodoWriteChallenge==="string"?reader.remoteTodoWriteChallenge:undefined;
   const discoverTodoWrite=!!assignedTodoWriter||!!(todoWriteCalendar&&todoWriteChallenge);
+  const commentReader=remoteReadOnly&&reader&&"privateTodoComment" in reader&&typeof reader.privateTodoComment==="function"?reader.privateTodoComment:undefined;
+  const commentCalendar=remoteReadOnly&&reader&&"remoteCommentCalendar" in reader&&typeof reader.remoteCommentCalendar==="string"?reader.remoteCommentCalendar:undefined;
+  const commentWrite=remoteReadOnly&&reader&&"remoteCommentWrite" in reader&&reader.remoteCommentWrite===true;
+  const commentChallenge=remoteReadOnly&&reader&&"remoteCommentWriteChallenge" in reader&&typeof reader.remoteCommentWriteChallenge==="string"?reader.remoteCommentWriteChallenge:undefined;
+  const availableCommentTools=commentReader&&commentCalendar?[privateTodoCommentListTool,...(commentWrite||commentChallenge?[privateTodoCommentAppendTool]:[])]:[];
+
   const remoteEventWrite=remoteReadOnly&&!!reader&&"remoteEventWrite" in reader&&reader.remoteEventWrite===true;
   const eventWriteCalendar=remoteReadOnly&&reader&&"remoteEventWriteCalendar" in reader&&typeof reader.remoteEventWriteCalendar==="string"?reader.remoteEventWriteCalendar:undefined;
   const eventWriteChallenge=remoteReadOnly&&reader&&"remoteEventWriteChallenge" in reader&&typeof reader.remoteEventWriteChallenge==="string"?reader.remoteEventWriteChallenge:undefined;
   const discoverEventWrite=remoteEventWrite||!!(eventWriteCalendar&&eventWriteChallenge);
   const compatibilityTools=componentTools.filter(t=>!privateTools.some(p=>p.name===t.name));
-  const remoteTools = new Set([...compatibilityTools.map(t=>t.name),...(discoverTodoWrite?[assignedTodoProgressTool.name]:[]),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,operatorDailyReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
+  const remoteTools = new Set([...compatibilityTools.map(t=>t.name),...availableCommentTools.map(t=>t.name),...(discoverTodoWrite?[assignedTodoProgressTool.name]:[]),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,operatorDailyReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
   const server = new Server(
     {
       name: "icemcp",
@@ -91,7 +98,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,...(discoverTodoWrite?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
+      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,...availableCommentTools,...(discoverTodoWrite?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -332,6 +339,15 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       }
       try { return {content:[{type:"text",text:toText(await reader(name,a))}]}; }
       catch { return {content:[{type:"text",text:isEventWriteTool(name)?"Event write unavailable or outcome uncertain. Read the current calendar or event before considering another request; never retry automatically.":"Event unavailable. Check arguments, access and service availability."}],isError:true}; }
+    }
+    if (privateTodoCommentTools.some(t=>t.name===name)) {
+      if(publicOnly||!remoteReadOnly||!commentReader||!commentCalendar||!availableCommentTools.some(t=>t.name===name))return {content:[{type:"text",text:"Tool not available"}],isError:true};
+      let command;
+      try{command=privateTodoCommentArguments(name,a)}catch{return {content:[{type:"text",text:"Invalid private comment request."}],isError:true}}
+      if(command.calendar!==commentCalendar)return {content:[{type:"text",text:"Private comment unavailable for this Calendar."}],isError:true};
+      if(name===privateTodoCommentAppendTool.name&&!commentWrite)return {content:[{type:"text",text:"Private comment requires separate OAuth consent. No comment was saved."}],isError:true,_meta:{"mcp/www_authenticate":[commentChallenge!]}};
+      try{return {content:[{type:"text",text:toText(await commentReader(name,command))}]};}
+      catch{return {content:[{type:"text",text:"Private comment unavailable or outcome uncertain. Never retry automatically; read the current comments."}],isError:true};}
     }
     if (name === assignedTodoProgressTool.name) {
       if (!discoverTodoWrite || publicOnly || !remoteReadOnly) return {content:[{type:"text",text:"Tool not available"}],isError:true};

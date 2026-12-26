@@ -46,6 +46,8 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     const commentCalendar=process.env.ICEVENT_TODO_COMMENT_CALENDAR;
     const commentClient=process.env.ICEVENT_TODO_COMMENT_CLIENT_ID;
     const commentEnabled=cfg.remote&&process.env.ICEVENT_TODO_COMMENT_ENABLED==="true"&&typeof commentCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(commentCalendar)&&typeof commentClient==="string"&&!!commentClient.trim()&&commentClient.length<=256&&commentClient!=="icevent-gemini";
+    const subTodoCalendar=process.env.ICEVENT_SUBTODO_WRITE_CALENDAR,subTodoClient=process.env.ICEVENT_SUBTODO_WRITE_CLIENT_ID;
+    const subTodoEnabled=cfg.remote&&process.env.ICEVENT_SUBTODO_WRITE_ENABLED==="true"&&typeof subTodoCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(subTodoCalendar)&&typeof subTodoClient==="string"&&!!subTodoClient.trim()&&subTodoClient.length<=256&&subTodoClient!=="icevent-gemini";
     const client = process.env.ICEVENT_BINDING_CLIENT;
     if (manage && (!cfg.dynamic || !client)) return stop(404);
     if (manage && req.method === "GET") {
@@ -62,7 +64,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
       if (req.method !== "GET") return stop(405);
       res.setHeader("Content-Type","application/json");
       res.end(JSON.stringify({resource: cfg.resource, authorization_servers: [cfg.issuer],
-        scopes_supported: [scope,...(eventWrite?["icevent.event.write"]:[]),...(todoWrite?["icevent.todo.assignee.write"]:[]),...(commentEnabled?["icevent.todo.comment.write"]:[]),...(tours?["icevent.propose"]:[])], bearer_methods_supported: ["header"]}));
+        scopes_supported: [scope,...(eventWrite?["icevent.event.write"]:[]),...(todoWrite?["icevent.todo.assignee.write"]:[]),...(commentEnabled?["icevent.todo.comment.write"]:[]),...(subTodoEnabled?["icevent.todo.subtask.write"]:[]),...(tours?["icevent.propose"]:[])], bearer_methods_supported: ["header"]}));
       return;
     }
     const deny = (code: number) => {
@@ -91,11 +93,15 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         const commentEligible=commentEnabled&&payload.client_id===commentClient&&Array.isArray(resources)&&resources.length===1&&resources[0]==="calendar:"+commentCalendar;
         const allowCommentWrite=commentEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.comment.write");
         const discoverComment=commentEligible&&(payload.scope===scope||allowCommentWrite);
-        if (manage || (payload.scope !== scope&&!allowEventWrite&&!allowTodoWrite&&!allowCommentWrite) || typeof payload.grant_id !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.grant_id) || !Array.isArray(resources) || !resources.length || resources.length>100 || !resources.every(r=>typeof r==="string" && /^calendar:[1-9][0-9]{0,19}$/.test(r))) return stop(403);
+        const subTodoEligible=subTodoEnabled&&payload.client_id===subTodoClient&&Array.isArray(resources)&&resources.length===1&&resources[0]==="calendar:"+subTodoCalendar;
+        const allowSubTodoWrite=subTodoEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.subtask.write");
+        const discoverSubTodo=subTodoEligible&&(payload.scope===scope||allowSubTodoWrite);
+        if (manage || (payload.scope !== scope&&!allowEventWrite&&!allowTodoWrite&&!allowCommentWrite&&!allowSubTodoWrite) || typeof payload.grant_id !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.grant_id) || !Array.isArray(resources) || !resources.length || resources.length>100 || !resources.every(r=>typeof r==="string" && /^calendar:[1-9][0-9]{0,19}$/.test(r))) return stop(403);
         const eventWriteChallenge=eligible?'Bearer resource_metadata="'+cfg.origin+metadataPath+'", scope="icevent.read icevent.event.write", error="insufficient_scope", error_description="Event write requires additional user consent"':undefined;
         const todoWriteChallenge=todoEligible?'Bearer resource_metadata="'+cfg.origin+metadataPath+'", scope="icevent.read icevent.todo.assignee.write", error="insufficient_scope", error_description="Assigned Todo write requires additional user consent"':undefined;
         const commentWriteChallenge=discoverComment?'Bearer resource_metadata="'+cfg.origin+metadataPath+'", scope="icevent.read icevent.todo.comment.write", error="insufficient_scope", error_description="Private Todo comment requires additional user consent"':undefined;
-        reader = iceauthReader({issuer:cfg.issuer,key:cfg.serviceKey!,token,resources,allowEventWrite,eventWriteCalendar:eligible?writeCalendar:undefined,eventWriteChallenge,allowTodoWrite,todoWriteCalendar:todoEligible?todoCalendar:undefined,todoWriteChallenge,commentCalendar:discoverComment?commentCalendar:undefined,allowCommentWrite,commentWriteChallenge});
+        const subTodoChallenge=discoverSubTodo?'Bearer resource_metadata="'+cfg.origin+metadataPath+'", scope="icevent.read icevent.todo.subtask.write", error="insufficient_scope", error_description="Sub-Todo creation requires separate user consent"':undefined;
+        reader = iceauthReader({issuer:cfg.issuer,key:cfg.serviceKey!,token,resources,allowEventWrite,eventWriteCalendar:eligible?writeCalendar:undefined,eventWriteChallenge,allowTodoWrite,todoWriteCalendar:todoEligible?todoCalendar:undefined,todoWriteChallenge,commentCalendar:discoverComment?commentCalendar:undefined,allowCommentWrite,commentWriteChallenge,subTodoCalendar:discoverSubTodo?subTodoCalendar:undefined,allowSubTodoWrite,subTodoChallenge});
       } else if (cfg.dynamic) {
         const subject = payload.sub;
         const resources = payload.resources;

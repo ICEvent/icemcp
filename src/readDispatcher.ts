@@ -1,3 +1,5 @@
+import {assignedTodoDefinitions,assignedTodoOperations,readAssignedTodo} from "./assignedTodo.js";
+export {assignedTodoOperations,projectAssignedTodo} from "./assignedTodo.js";
 import {tourV2Definitions,tourV2Operations,tourV2FieldPattern,validateTourV2Input,tourV2Idls,readTourV2,type TourV2Actors} from "./tourV2Reads.js";
 export {tourV2Operations} from "./tourV2Reads.js";
 import type { IDL } from "@icp-sdk/core/candid";
@@ -141,6 +143,7 @@ const definitions = [
   ["contract", "Read legacy contract detail, cost, currency, party names and payment terms; excludes signatures and party contact details.", "id", ""],
   ["appointment_booking_settings", "Read legacy appointment calendar booking configuration (timezone, hours, slot length). Combine with occupied intervals for preliminary review only; not proof of availability.", "", ""],
   ...extraFinanceDefinitions,
+  ...assignedTodoDefinitions,
   tourContextDefinition,
   tourAuditDefinition,
   tourChangeDefinition,
@@ -185,6 +188,7 @@ export function validReadArguments(name: string, args: unknown): args is Record<
       !new RegExp(schema.properties[k].pattern,"u").test(v))) return false;
   if (a.calendar === "0" || a.id === "0" || (typeof a.query === "string" && !a.query.trim())) return false;
   const n = (k: string, fallback: string) => BigInt((a[k] ?? fallback) as string);
+  if (name==="icevent_private_my_assigned_todos"&&n("page","0")>99n) return false;
   if (n("page","0") > 100n || n("limit","20") < 1n || n("limit","20") > 50n ||
       n("status","0") > 2n || n("finished","0") > 1n || (name.endsWith("_todos") && n("type","0") > 5n)) return false;
   if ("start" in a && "end" in a && (n("end","0") <= n("start","0") || n("end","0")-n("start","0") > 366n*86400n)) return false;
@@ -193,10 +197,11 @@ export function validReadArguments(name: string, args: unknown): args is Record<
 
 // Only fixed, source-verified methods below are called. Never dispatch an arbitrary method supplied by a client.
 type ComponentActor = Record<string, (...args: any[]) => Promise<any>>;
-export function readDispatcher(allowed: string[], core: Core, solutions: Solutions, ledger?: ComponentActor, ram?: ComponentActor, contextActors?:TourContextActors,v2Actors?:TourV2Actors) {
+export function readDispatcher(allowed: string[], core: Core, solutions: Solutions, ledger?: ComponentActor, ram?: ComponentActor, contextActors?:TourContextActors,v2Actors?:TourV2Actors,subject?:string) {
   return async (name: string, args: Record<string, unknown>) => {
     if (!validReadArguments(name,args) || !allowed.includes(args.calendar)) throw Error("Invalid request");
     const operation=name.slice("icevent_private_".length);
+    if(assignedTodoOperations.includes(operation as any))return readAssignedTodo(core as unknown as ComponentActor,operation,args.calendar,subject,args);
     if(tourV2Operations.includes(operation)){if(!v2Actors)throw Error("Unavailable");return readTourV2(v2Actors,operation,args);}
     if(operation===tourContextOperation||operation===tourAuditOperation||operation===tourChangeOperation||operation===tourTransactionOperation){
       if(!contextActors)throw Error("Unavailable");

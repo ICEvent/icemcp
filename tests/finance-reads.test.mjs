@@ -87,7 +87,7 @@ test('native payment width projection removes sensitive identity and account fie
  const bytes=IDL.encode([native],[{ok:{...p,payer:{name:'Customer',account:['sensitive'],principal:[]},payee:{name:'Business',account:[],principal:[]},reference:['private']}}]);
  assert.deepEqual(IDL.decode([type],bytes)[0].ok,p);
 });
-test('new six finance tools appear only on ICEAuth remote private MCP, not public or legacy',async()=>{
+test('new finance tools appear only on ICEAuth remote private MCP, not public or legacy',async()=>{
  const names=extraFinanceDefinitions.map(t=>'icevent_private_'+t[0]);
  for(const [publicOnly,remote] of [[true,true],[false,false],[false,true]]){
   const reader=Object.assign(async()=>({success:true}),remote?{remoteReadOnly:true}:{});
@@ -99,4 +99,56 @@ test('new six finance tools appear only on ICEAuth remote private MCP, not publi
    assert.equal(!!call.isError,publicOnly||!remote);
   }finally{await client.close();await server.close();}
  }
+});
+
+const reviewArgs={...range,kind:'receivable',asOf:String(feb),horizonDays:'7'};
+const review=(ledger,args={})=>setup(ledger)('finance_followup_review',{...reviewArgs,...args});
+const reviewLedger=(rows,payments=[])=>({
+ findInvoicesV2:async(cal,f,p)=>{assert.deepEqual(cal,[c]);assert.deepEqual(f.lifecycle,[{issued:null}]);return p===1n?rows:[]},
+ getInvoiceV2:async id=>({ok:rows.find(r=>r.id===id)}),
+ getPayment:async id=>({ok:payments.find(p=>p.id===id)})
+});
+test('finance follow-up uses exact settled minor units, UTC deadline and bounded continuation',async()=>{
+ const rows=[
+  invoice({paymentStatus:{partial:null},dueAt:[feb-1n],total:[money(900719925474099800n)]}),
+  invoice({id:'B',paymentIds:[],total:[money(100)],dueAt:[feb+7n*86400n]}),
+  invoice({id:'C',paymentIds:[],dueAt:[]}),
+  invoice({id:'D',paymentIds:[],dueAt:[feb+8n*86400n]}),
+ ];
+ const ledger=reviewLedger(rows,[payment()]);
+ const r=await review(ledger);
+ assert.equal(r.items[0].selection,'overdue');assert.equal(r.items[0].revision,1n);assert.equal(r.items[0].outstanding.amount,900719925474099100n);
+ assert.equal(r.items[1].selection,'due_soon');assert.equal(r.items[2].selection,'due_date_unknown');
+ assert.equal(r.nextPage,'0');assert.equal(r.nextOffset,'3');assert.equal(r.tasksPersisted,false);
+ const next=await review(ledger,{offset:r.nextOffset});
+ assert.equal(next.items[0].selection,'not_due');assert.equal(next.nextPage,'1');assert.equal(next.nextOffset,'0');
+ const empty=await review(ledger,{page:'1'});assert.equal(empty.nextPage,null);
+});
+test('finance follow-up refuses unknown or inconsistent balances and scope, ignores pending in settled sum',async()=>{
+ const row=invoice({dueAt:[feb-1n],total:[money(1000)],paymentStatus:{partial:null},paymentIds:[7n,8n]});
+ const good=payment(),pending=payment({id:8n,state:{pending:null},amount:money(300)});
+ const r=await review(reviewLedger([row],[good,pending]));
+ assert.equal(r.items[0].outstanding.amount,300n);
+ assert.ok(r.items[0].findings.includes('verify_pending_or_secured_payment_before_contact'));
+ for(const p of [payment({calendarId:43n}),payment({source:{expense:1n}}),payment({amount:money(700,'USD')}),payment({amount:money(1000)})]){
+  const result=await review(reviewLedger([row],[p,pending]));assert.equal(result.items[0].outstanding,null);assert.equal(result.items[0].selection,'unavailable');
+ }
+ for(const r of [invoice({paymentIds:[7n,7n]}),invoice({legacyInvoice:[{}]}),invoice({total:[]}),invoice({paymentIds:Array.from({length:11},(_,i)=>BigInt(i+1))})]){
+  const result=await review({...reviewLedger([r]),getPayment:fail});assert.equal(result.items[0].outstanding,null);assert.equal(result.items[0].selection,'unknown_balance');
+ }
+ let n=0;
+ const changed=await review({...reviewLedger([row],[good,pending]),getInvoiceV2:async()=>({ok:{...row,updatedAt:BigInt(++n)}})});
+ assert.equal(changed.items[0].selection,'unavailable');
+ await assert.rejects(review(reviewLedger([invoice({calendarId:43n})])));
+ await assert.rejects(review(reviewLedger([row,row])));
+ for(const args of [{kind:'other'},{horizonDays:'8'},{offset:'20'},{asOf:'0'},{asOf:'253402300799'},{calendar:'43'},{foo:'1'}])await assert.rejects(review({},args));
+});
+test('payable review never treats expense effective date or total as due date or payable balance',async()=>{
+ const rows=[expense({paymentStatus:{unpaid:null}}),expense({id:2n,paymentStatus:{secured:null}}),expense({id:3n,paymentStatus:{refunded:null}})];
+ const r=await review({
+  findExpensesV2:async(cal,f)=>{assert.deepEqual(cal,[c]);assert.deepEqual(f.lifecycle,[{posted:null}]);return rows},
+  getExpenseV2:async id=>({ok:rows.find(x=>x.id===id)})
+ },{kind:'payable',horizonDays:'30'});
+ assert.deepEqual(r.items.map(x=>x.findings[0]),['verify_unpaid_expense_and_due_date','verify_secured_expense_payment','reconcile_expense_refund']);
+ assert.ok(r.items.every(x=>x.outstanding===null&&x.dueAt===null&&x.recordedTotal.amount===315n&&x.revision===1n));
 });

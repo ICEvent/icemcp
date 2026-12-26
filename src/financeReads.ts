@@ -265,7 +265,8 @@ async function reviewInvoice(ledger:Actor,listed:any,calendar:bigint,asOf:bigint
     const lifecycle=status(row.lifecycle,invoiceLifecycle),paymentStatus=status(row.paymentStatus,invoiceStatus);
     if(lifecycle!=="issued")return {...base,selection:"excluded",findings:[]};
     const dueAt=dueDate(row),total=optionalMoney(row.total);
-    const result={...base,lifecycle,paymentStatus,dueAt,recordedTotal:total};
+    if(typeof row.updatedAt!=="bigint"||row.updatedAt<0n)bad();
+    const result={...base,lifecycle,paymentStatus,dueAt,recordedTotal:total,revision:row.updatedAt};
     if(paymentStatus==="paid")return {...result,selection:"paid",findings:[]};
     if(paymentStatus==="refunded"||paymentStatus==="overpaid")
       return {...result,selection:"reconcile",outstanding:null,findings:["reconcile_invoice_payment_status"]};
@@ -306,7 +307,8 @@ async function reviewExpense(ledger:Actor,listed:any,calendar:bigint,start:bigin
     const lifecycle=status(row.lifecycle,expenseLifecycle),paymentStatus=status(row.paymentStatus,expenseStatus);
     if(lifecycle!=="posted"||paymentStatus==="paid")return {...base,selection:"excluded",findings:[]};
     // Native ExpenseV2 has no payable due date or verified outstanding balance.
-    return {...base,lifecycle,paymentStatus,effectiveAt:row.effectiveAt,recordedTotal:optionalMoney(row.total),outstanding:null,dueAt:null,
+    if(typeof row.updatedAt!=="bigint"||row.updatedAt<0n)bad();
+    return {...base,lifecycle,paymentStatus,effectiveAt:row.effectiveAt,recordedTotal:optionalMoney(row.total),outstanding:null,dueAt:null,revision:row.updatedAt,
       selection:"payment_review",findings:[paymentStatus==="refunded"?"reconcile_expense_refund":paymentStatus==="secured"?"verify_secured_expense_payment":"verify_unpaid_expense_and_due_date"]};
   }catch{return {...base,selection:"unavailable",outstanding:null,dueAt:null,findings:["verify_expense_read"]};}
 }

@@ -117,7 +117,7 @@ test('finance follow-up uses exact settled minor units, UTC deadline and bounded
  ];
  const ledger=reviewLedger(rows,[payment()]);
  const r=await review(ledger);
- assert.equal(r.items[0].selection,'overdue');assert.equal(r.items[0].outstanding.amount,900719925474099100n);
+ assert.equal(r.items[0].selection,'overdue');assert.equal(r.items[0].revision,1n);assert.equal(r.items[0].outstanding.amount,900719925474099100n);
  assert.equal(r.items[1].selection,'due_soon');assert.equal(r.items[2].selection,'due_date_unknown');
  assert.equal(r.nextPage,'0');assert.equal(r.nextOffset,'3');assert.equal(r.tasksPersisted,false);
  const next=await review(ledger,{offset:r.nextOffset});
@@ -150,5 +150,5 @@ test('payable review never treats expense effective date or total as due date or
   getExpenseV2:async id=>({ok:rows.find(x=>x.id===id)})
  },{kind:'payable',horizonDays:'30'});
  assert.deepEqual(r.items.map(x=>x.findings[0]),['verify_unpaid_expense_and_due_date','verify_secured_expense_payment','reconcile_expense_refund']);
- assert.ok(r.items.every(x=>x.outstanding===null&&x.dueAt===null&&x.recordedTotal.amount===315n));
+ assert.ok(r.items.every(x=>x.outstanding===null&&x.dueAt===null&&x.recordedTotal.amount===315n&&x.revision===1n));
 });

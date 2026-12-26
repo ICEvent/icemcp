@@ -46,3 +46,11 @@ test('remote MCP validates and dispatches all three operations',async t=>{
   assert.deepEqual(calls[i],['https://example.org/internal/task-write',{calendar,operation:tool.name.slice(16),input}]);
  }
 });
+test('selected mode only forwards writes to signed calendar IDs',async t=>{
+ const {client,calls}=await connect(t,{taskCalendar:'selected',resources:['calendar:117','calendar:685'],allowTaskWrite:true});
+ for(const calendar of ['117','685','682']){
+  const result=await client.callTool({name,arguments:{...args,calendar,requestId:randomUUID()}});
+  assert.equal(Boolean(result.isError),calendar==='682');
+ }
+ assert.deepEqual(calls.map(c=>c[1].calendar),['117','685']);
+});

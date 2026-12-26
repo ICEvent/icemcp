@@ -16,7 +16,7 @@ export function iceauthReader({issuer,key,token,resources,allowEventWrite=false,
  const read=async(name:string,args:Record<string,unknown>,signal?:AbortSignal)=>{
   const discovery=name===calendarDiscoveryTool.name;
   const eventDetail=name===eventDetailTool.name, eventWrite=isEventWriteTool(name);
-  if(eventWrite&&(!allowEventWrite||(eventWriteCalendar!==undefined&&args?.calendar!==eventWriteCalendar)))throw Error("Unavailable");
+  if(eventWrite&&(!allowEventWrite||(eventWriteCalendar!==undefined&&eventWriteCalendar!=="selected"&&args?.calendar!==eventWriteCalendar)))throw Error("Unavailable");
   if(eventDetail||eventWrite)eventArguments(name,args);
   if(!eventDetail&&!eventWrite&&(discovery?
     (!args||typeof args!=="object"||Array.isArray(args)||Object.entries(args).some(([k,v])=>k!=="cursor"||typeof v!=="string"||!/^(0|[1-9][0-9]{0,2})$/.test(v))):
@@ -55,7 +55,7 @@ export function iceauthReader({issuer,key,token,resources,allowEventWrite=false,
  };
  const privateTask=async(name:string,args:unknown)=>{
   const {calendar,...input}=taskArguments(name,args);
-  if(!allowTaskWrite||!taskCalendar||calendar!==taskCalendar||resources.length!==1||resources[0]!=="calendar:"+calendar)throw Error("Unavailable");
+  if(!allowTaskWrite||!taskCalendar||(taskCalendar!=="selected"&&(calendar!==taskCalendar||resources.length!==1))||!resources.includes("calendar:"+calendar))throw Error("Unavailable");
   const response=await fetcher(issuer+"/internal/task-write",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:name.slice("icevent_private_".length),input})});
   if(!response.ok)throw Error("Unavailable");
   const data=await response.json();

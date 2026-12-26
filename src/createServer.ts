@@ -344,7 +344,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       if (isEventWriteTool(name)) {
         // Discovery is not authorization. No read-only token reaches ICEAuth mutation.
         try { eventArguments(name,a); } catch { return {content:[{type:"text",text:"Invalid Event request."}],isError:true}; }
-        if (eventWriteCalendar!==undefined&&a.calendar!==eventWriteCalendar) return {content:[{type:"text",text:"Event write is not available for this calendar."}],isError:true};
+        if (eventWriteCalendar!==undefined&&eventWriteCalendar!=="selected"&&a.calendar!==eventWriteCalendar) return {content:[{type:"text",text:"Event write is not available for this calendar."}],isError:true};
         if (!remoteEventWrite) {
           if(eventWriteChallenge&&eventWriteCalendar) return {content:[{type:"text",text:"Event write requires additional OAuth consent in the designated calendar. No event was saved."}],isError:true,_meta:{"mcp/www_authenticate":[eventWriteChallenge]}};
           return {content:[{type:"text",text:"Tool not available"}],isError:true};
@@ -357,7 +357,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       if(publicOnly||!remoteReadOnly||!discoverTask||!taskWriter)return {content:[{type:"text",text:"Tool not available"}],isError:true};
       let command;
       try{command=taskArguments(name,a)}catch{return {content:[{type:"text",text:"Invalid private task request."}],isError:true}}
-      if(command.calendar!==taskCalendar)return {content:[{type:"text",text:"Task management unavailable for this Calendar."}],isError:true};
+      if(taskCalendar!=="selected"&&command.calendar!==taskCalendar)return {content:[{type:"text",text:"Task management unavailable for this Calendar."}],isError:true};
       if(!taskWrite)return {content:[{type:"text",text:"Task management requires separate OAuth consent. No task was created."}],isError:true,_meta:{"mcp/www_authenticate":[taskChallenge!]}};
       try{return {content:[{type:"text",text:toText(await taskWriter(name,command))}]};}
       catch{return {content:[{type:"text",text:"Task management unavailable or uncertain. Check calendar_todos and get_todo; never retry automatically."}],isError:true};}

@@ -37,18 +37,19 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     if (!cfg) return stop(404);
     if (req.headers.origin && req.headers.origin !== cfg.origin) return stop(403);
     const tours = cfg.dynamic && process.env.ICEVENT_TOUR_PROPOSALS === "true";
-    const writeCalendar=process.env.ICEVENT_EVENT_WRITE_CALENDAR;
+    const selectedCalendars=process.env.ICEVENT_CALENDAR_POLICY==="selected";
+    const writeCalendar=selectedCalendars?"selected":process.env.ICEVENT_EVENT_WRITE_CALENDAR;
     const writeClient=process.env.ICEVENT_EVENT_WRITE_CLIENT_ID;
-    const eventWrite=cfg.remote&&process.env.ICEVENT_EVENT_WRITE_ENABLED==="true"&&typeof writeCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(writeCalendar)&&typeof writeClient==="string"&&!!writeClient.trim();
+    const eventWrite=cfg.remote&&process.env.ICEVENT_EVENT_WRITE_ENABLED==="true"&&typeof writeCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(writeCalendar))&&typeof writeClient==="string"&&!!writeClient.trim();
     const todoCalendar=process.env.ICEVENT_TODO_WRITE_CALENDAR;
     const todoClient=process.env.ICEVENT_TODO_WRITE_CLIENT_ID;
     const todoWrite=cfg.remote&&process.env.ICEVENT_TODO_WRITE_ENABLED==="true"&&typeof todoCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(todoCalendar)&&typeof todoClient==="string"&&!!todoClient.trim()&&todoClient.length<=256&&todoClient!=="icevent-gemini";
     const commentCalendar=process.env.ICEVENT_TODO_COMMENT_CALENDAR;
     const commentClient=process.env.ICEVENT_TODO_COMMENT_CLIENT_ID;
     const commentEnabled=cfg.remote&&process.env.ICEVENT_TODO_COMMENT_ENABLED==="true"&&typeof commentCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(commentCalendar)&&typeof commentClient==="string"&&!!commentClient.trim()&&commentClient.length<=256&&commentClient!=="icevent-gemini";
-    const taskCalendar=process.env.ICEVENT_TASK_WRITE_CALENDAR,taskClient=process.env.ICEVENT_TASK_WRITE_CLIENT_ID;
+    const taskCalendar=selectedCalendars?"selected":process.env.ICEVENT_TASK_WRITE_CALENDAR,taskClient=process.env.ICEVENT_TASK_WRITE_CLIENT_ID;
     const subTodoCalendar=process.env.ICEVENT_SUBTODO_WRITE_CALENDAR,subTodoClient=process.env.ICEVENT_SUBTODO_WRITE_CLIENT_ID;
-    const taskEnabled=cfg.remote&&process.env.ICEVENT_TASK_WRITE_ENABLED==="true"&&typeof taskCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(taskCalendar)&&typeof taskClient==="string"&&!!taskClient.trim()&&taskClient.length<=256&&taskClient!=="icevent-gemini";
+    const taskEnabled=cfg.remote&&process.env.ICEVENT_TASK_WRITE_ENABLED==="true"&&typeof taskCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(taskCalendar))&&typeof taskClient==="string"&&!!taskClient.trim()&&taskClient.length<=256&&taskClient!=="icevent-gemini";
     const subTodoEnabled=cfg.remote&&process.env.ICEVENT_SUBTODO_WRITE_ENABLED==="true"&&typeof subTodoCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(subTodoCalendar)&&typeof subTodoClient==="string"&&!!subTodoClient.trim()&&subTodoClient.length<=256&&subTodoClient!=="icevent-gemini";
     const client = process.env.ICEVENT_BINDING_CLIENT;
     if (manage && (!cfg.dynamic || !client)) return stop(404);
@@ -69,9 +70,13 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         scopes_supported: [scope,...(eventWrite?["icevent.event.write"]:[]),...(todoWrite?["icevent.todo.assignee.write"]:[]),...(commentEnabled?["icevent.todo.comment.write"]:[]),...(subTodoEnabled?["icevent.todo.subtask.write"]:[]),...(taskEnabled?["icevent.todo.manage"]:[]),...(tours?["icevent.propose"]:[])], bearer_methods_supported: ["header"]}));
       return;
     }
+    // Offer alternatives on initial discovery only. ICEAuth issues at most one write scope.
+    const initialScope = taskEnabled
+      ? [scope,"icevent.todo.manage",...(eventWrite && taskClient===writeClient ? ["icevent.event.write"] : [])].join(" ")
+      : scope;
     const deny = (code: number) => {
       res.setHeader("WWW-Authenticate", 'Bearer resource_metadata="' + cfg.origin + metadataPath +
-        '", scope="' + (manage ? 'icevent.bind' : scope) + '"' + (code === 403 ? ', error="insufficient_scope"' : ''));
+        '", scope="' + (manage ? 'icevent.bind' : code===401 && !req.headers.authorization ? initialScope : scope) + '"' + (code === 403 ? ', error="insufficient_scope"' : ''));
       stop(code);
     };
     const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? "")?.[1];
@@ -88,14 +93,14 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
       if (cfg.remote) {
         const resources = payload.resources;
         const permissions=String(payload.scope).split(" ");
-        const eligible=eventWrite&&payload.client_id===writeClient&&Array.isArray(resources)&&resources.includes("calendar:"+writeCalendar);
-        const allowEventWrite=eligible&&resources.length===1&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.event.write");
+        const eligible=eventWrite&&payload.client_id===writeClient&&Array.isArray(resources)&&(selectedCalendars||resources.includes("calendar:"+writeCalendar));
+        const allowEventWrite=eligible&&(selectedCalendars||resources.length===1)&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.event.write");
         const todoEligible=todoWrite&&payload.client_id===todoClient&&Array.isArray(resources)&&resources.includes("calendar:"+todoCalendar);
         const allowTodoWrite=todoEligible&&resources.length===1&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.assignee.write");
         const commentEligible=commentEnabled&&payload.client_id===commentClient&&Array.isArray(resources)&&resources.length===1&&resources[0]==="calendar:"+commentCalendar;
         const allowCommentWrite=commentEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.comment.write");
         const discoverComment=commentEligible&&(payload.scope===scope||allowCommentWrite);
-        const taskEligible=taskEnabled&&payload.client_id===taskClient&&Array.isArray(resources)&&resources.length===1&&resources[0]==="calendar:"+taskCalendar;
+        const taskEligible=taskEnabled&&payload.client_id===taskClient&&Array.isArray(resources)&&(selectedCalendars||(resources.length===1&&resources[0]==="calendar:"+taskCalendar));
         const subTodoEligible=subTodoEnabled&&payload.client_id===subTodoClient&&Array.isArray(resources)&&resources.length===1&&resources[0]==="calendar:"+subTodoCalendar;
         const allowTaskWrite=taskEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.manage");
         const allowSubTodoWrite=subTodoEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.subtask.write");

@@ -1,6 +1,6 @@
 # Private task management
 
-Deploy the matching ICEAuth version first. Both releases default to disabled. Use a dedicated OAuth client with a single calendar. In ICEAuth add icevent.todo.manage to that client's ICEAUTH_CLIENTS scopes alongside icevent.read. Configure ICEAUTH_TASK_WRITE_ENABLED=true, ICEAUTH_TASK_WRITE_CLIENT_ID and ICEAUTH_TASK_WRITE_CALENDAR. Configure matching ICEVENT_TASK_WRITE_ENABLED=true, ICEVENT_TASK_WRITE_CLIENT_ID and ICEVENT_TASK_WRITE_CALENDAR in icemcp. Retain existing remote read, token, issuer, service and delegation settings. Disable either flag to stop new writes.
+Deploy the matching ICEAuth version first. Both releases default to disabled. Use a registered OAuth reader with a single calendar. The configured client may request icevent.todo.manage alongside icevent.read with fresh consent. Configure ICEAUTH_TASK_WRITE_ENABLED=true, ICEAUTH_TASK_WRITE_CLIENT_ID and ICEAUTH_TASK_WRITE_CALENDAR. Configure matching ICEVENT_TASK_WRITE_ENABLED=true, ICEVENT_TASK_WRITE_CLIENT_ID and ICEVENT_TASK_WRITE_CALENDAR in icemcp. Retain existing remote read, token, issuer, service and delegation settings. Disable either flag to stop new writes.
 
 Refresh tool discovery and obtain fresh consent for icevent.read icevent.todo.manage with only calendar:682 for Cantop. Multi-calendar grants cannot write. Check editor/admin membership and the native calendar capabilities. The existing subtask and assignee grants cannot authorize management.
 

@@ -62,6 +62,7 @@ Use the connected ICEvent Private MCP server (https://icemcp-private.vercel.app/
 | icevent_private_invoice_payments | invoiceId |
 | icevent_private_payment | id |
 | icevent_private_finance_report | start, end |
+| icevent_private_finance_followup_review | kind (receivable/payable), start, end, asOf, horizonDays (7/30); optional page, offset |
 | icevent_private_schedules | page optional |
 | icevent_private_schedule | id |
 | icevent_private_assets | page optional |

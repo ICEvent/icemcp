@@ -21,6 +21,7 @@ Discover the user's authorized calendar with the calendar discovery tool. Ask fo
 | icevent_private_expense_detail | id |
 | icevent_private_payment | id |
 | icevent_private_finance_report | start, end |
+| icevent_private_finance_followup_review | kind (receivable/payable), start, end, asOf, horizonDays (7/30); optional page, offset |
 
 All IDs and date/page parameters are strings. Invoice ID is opaque text, not a number. Query dates as UTC Unix seconds, start inclusive/end exclusive; translate the user's chosen local timezone before query. Date span max 366 days. Page 0 maps to Ledger native page 1; read subsequent pages until an empty page, disclose incomplete scans. planKind must be event or todo and requires planId. Invoice lifecycle: draft, issued, voided; payment status: unpaid, partial, paid, overpaid, refunded. Expense lifecycle: draft, posted, voided; payment status: unpaid, secured, paid, refunded.
 
@@ -36,3 +37,9 @@ All IDs and date/page parameters are strings. Invoice ID is opaque text, not a n
 - Exclusions and record counts are part of the result. The tool returns no partial totals if safety limit is reached; use shorter intervals and label separately. A successful scan covers only caller-visible records, is not atomic, and empty results do not prove no activity.
 - Never treat recorded invoice total times payment status as actual payment amount; use verified linked payment records where needed. Native Ledger ACL remains authoritative.
 - All capabilities are read-only. Do not call create, recordPayment, transition, issue, void, delete, approve, settle, email or mutation tools. No external transfer unless specifically requested and permitted.
+
+## Daily financial follow-ups (MVP)
+- For receivables and payables, call finance_followup_review separately with the user's selected Calendar, record-date range, current UTC evaluation time and 7/30-day horizon. Scan older record-date windows too when looking for old overdue invoices. Follow nextPage/nextOffset until null; deduplicate IDs between non-atomic pages and disclose missing or capped records.
+- For issued invoices, the tool deducts verified linked settled amounts from the canonical recorded total in the exact currency/scale. Legacy, inconsistent, inaccessible or over-cap records have unknown balances. Pending/secured payments are not deducted and must be checked before customer contact. asOf is a due-date comparison only, not a historical balance.
+- For posted expenses, review unpaid/secured/refunded status. Ledger has no expense dueAt and no verified payable balance in this projection; never infer either from effectiveAt or recordedTotal.
+- Convert findings to an unsaved prioritized checklist with record IDs. Do not save Todos, send reminders, contact customers/suppliers, create invoices or record payments. Invoice printing remains a private HTML/PDF workflow.

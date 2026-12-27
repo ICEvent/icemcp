@@ -1,0 +1,13 @@
+// Only authenticated server calls may resolve the separate approval.
+export async function lookupBusiness(issuer:string,key:string,token:string,fetcher=fetch){
+ try{
+  const response=await fetcher(issuer+"/internal/read",{
+   method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000),
+   headers:{authorization:"Bearer "+token,"x-iceauth-service-key":key,"x-iceauth-business-lookup":"1","content-type":"application/json"},body:"{}"
+  });
+  if(!response.ok)return;
+  const {approval}=await response.json() as {approval?:{permission:string;approvalId:string}};
+  if(approval&&["icevent.todo.manage","icevent.event.write"].includes(approval.permission)&&
+     typeof approval.approvalId==="string"&&/^[A-Za-z0-9_-]{43}$/.test(approval.approvalId))return approval;
+ }catch{ /* Lookup failure never grants access. */ }
+}

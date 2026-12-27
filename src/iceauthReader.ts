@@ -10,9 +10,11 @@ export const calendarDiscoveryTool = {
  description:"List calendars explicitly authorized by the current grant. Read-only. Use returned nextCursor to continue, even if items is empty.",
  inputSchema:{type:"object" as const,additionalProperties:false,required:[] as string[],properties:{cursor:{type:"string",pattern:"^(0|[1-9][0-9]{0,2})$"}}}
 };
-export function iceauthReader({issuer,key,token,resources,allowEventWrite=false,eventWriteCalendar,eventWriteChallenge,allowTodoWrite=false,todoWriteCalendar,todoWriteChallenge,commentCalendar,allowCommentWrite=false,commentWriteChallenge,subTodoCalendar,allowSubTodoWrite=false,subTodoChallenge,taskCalendar,allowTaskWrite=false,taskChallenge,fetcher=fetch}:{issuer:string;key:string;token:string;resources:string[];allowEventWrite?:boolean;eventWriteCalendar?:string;eventWriteChallenge?:string;allowTodoWrite?:boolean;todoWriteCalendar?:string;todoWriteChallenge?:string;commentCalendar?:string;allowCommentWrite?:boolean;commentWriteChallenge?:string;subTodoCalendar?:string;allowSubTodoWrite?:boolean;subTodoChallenge?:string;taskCalendar?:string;allowTaskWrite?:boolean;taskChallenge?:string;fetcher?:typeof fetch}){
+export function iceauthReader({businessApproval,issuer,key,token,resources,allowEventWrite=false,eventWriteCalendar,eventWriteChallenge,allowTodoWrite=false,todoWriteCalendar,todoWriteChallenge,commentCalendar,allowCommentWrite=false,commentWriteChallenge,subTodoCalendar,allowSubTodoWrite=false,subTodoChallenge,taskCalendar,allowTaskWrite=false,taskChallenge,fetcher=fetch}:{businessApproval?:{permission:string;approvalId:string};issuer:string;key:string;token:string;resources:string[];allowEventWrite?:boolean;eventWriteCalendar?:string;eventWriteChallenge?:string;allowTodoWrite?:boolean;todoWriteCalendar?:string;todoWriteChallenge?:string;commentCalendar?:string;allowCommentWrite?:boolean;commentWriteChallenge?:string;subTodoCalendar?:string;allowSubTodoWrite?:boolean;subTodoChallenge?:string;taskCalendar?:string;allowTaskWrite?:boolean;taskChallenge?:string;fetcher?:typeof fetch}){
  const url=new URL(issuer);
  if(url.protocol!=="https:"||url.origin!==issuer||!/^[A-Za-z0-9_-]{43}$/.test(key)||Buffer.from(key,"base64url").toString("base64url")!==key)throw Error("Unavailable");
+ const proof=(permission:string):Record<string,string>=>businessApproval?.permission===permission?
+  {"x-iceauth-business-approval":businessApproval.approvalId}:{};
  const read=async(name:string,args:Record<string,unknown>,signal?:AbortSignal)=>{
   const discovery=name===calendarDiscoveryTool.name;
   const eventDetail=name===eventDetailTool.name, eventWrite=isEventWriteTool(name);
@@ -26,7 +28,7 @@ export function iceauthReader({issuer,key,token,resources,allowEventWrite=false,
   let stage="fetch";
   const started=Date.now();
   try{
-   const response=await fetcher(issuer+(eventWrite?"/internal/event-write":"/internal/read"),{method:"POST",redirect:"error",cache:"no-store",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(55000)]):AbortSignal.timeout(55000),headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar:discovery?null:calendar,operation:name.slice("icevent_private_".length),input})});
+   const response=await fetcher(issuer+(eventWrite?"/internal/event-write":"/internal/read"),{method:"POST",redirect:"error",cache:"no-store",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(55000)]):AbortSignal.timeout(55000),headers:{...(eventWrite?proof("icevent.event.write"):{}),"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar:discovery?null:calendar,operation:name.slice("icevent_private_".length),input})});
    if(!response.ok){stage="http_"+response.status;throw Error();}
    stage="response";
    const data=await response.json();
@@ -56,7 +58,7 @@ export function iceauthReader({issuer,key,token,resources,allowEventWrite=false,
  const privateTask=async(name:string,args:unknown)=>{
   const {calendar,...input}=taskArguments(name,args);
   if(!allowTaskWrite||!taskCalendar||(taskCalendar!=="selected"&&(calendar!==taskCalendar||resources.length!==1))||!resources.includes("calendar:"+calendar))throw Error("Unavailable");
-  const response=await fetcher(issuer+"/internal/task-write",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:name.slice("icevent_private_".length),input})});
+  const response=await fetcher(issuer+"/internal/task-write",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{...proof("icevent.todo.manage"),"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:name.slice("icevent_private_".length),input})});
   if(!response.ok)throw Error("Unavailable");
   const data=await response.json();
   if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error("Unavailable");
@@ -71,5 +73,5 @@ export function iceauthReader({issuer,key,token,resources,allowEventWrite=false,
   if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error("Unavailable");
   return data.result;
  };
- return Object.assign(read,{remoteReadOnly:true as const,remoteEventWrite:allowEventWrite,remoteEventWriteCalendar:eventWriteCalendar,remoteEventWriteChallenge:eventWriteChallenge,remoteAssigneeTodoWrite:allowTodoWrite,assigneeTodoWrite,remoteTodoWriteCalendar:todoWriteCalendar,remoteTodoWriteChallenge:todoWriteChallenge,remoteCommentCalendar:commentCalendar,remoteCommentWrite:allowCommentWrite,remoteCommentWriteChallenge:commentWriteChallenge,privateTodoComment,remoteSubTodoCalendar:subTodoCalendar,remoteSubTodoWrite:allowSubTodoWrite,remoteSubTodoChallenge:subTodoChallenge,privateSubTodo,remoteTaskCalendar:taskCalendar,remoteTaskWrite:allowTaskWrite,remoteTaskChallenge:taskChallenge,privateTask});
+ return Object.assign(read,{businessPermission:businessApproval?.permission,remoteReadOnly:true as const,remoteEventWrite:allowEventWrite,remoteEventWriteCalendar:eventWriteCalendar,remoteEventWriteChallenge:eventWriteChallenge,remoteAssigneeTodoWrite:allowTodoWrite,assigneeTodoWrite,remoteTodoWriteCalendar:todoWriteCalendar,remoteTodoWriteChallenge:todoWriteChallenge,remoteCommentCalendar:commentCalendar,remoteCommentWrite:allowCommentWrite,remoteCommentWriteChallenge:commentWriteChallenge,privateTodoComment,remoteSubTodoCalendar:subTodoCalendar,remoteSubTodoWrite:allowSubTodoWrite,remoteSubTodoChallenge:subTodoChallenge,privateSubTodo,remoteTaskCalendar:taskCalendar,remoteTaskWrite:allowTaskWrite,remoteTaskChallenge:taskChallenge,privateTask});
 }

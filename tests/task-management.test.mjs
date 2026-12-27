@@ -54,3 +54,21 @@ test('selected mode only forwards writes to signed calendar IDs',async t=>{
  }
  assert.deepEqual(calls.map(c=>c[1].calendar),['117','685']);
 });
+import {lookupBusiness} from '../dist/businessAccess.js';
+test('server proof never appears in MCP results or discovery, and is forwarded only on the approved write route',async t=>{
+ const approval={permission:'icevent.todo.manage',approvalId:'p'.repeat(43)};
+ const proof=await lookupBusiness('https://example.org','key','token',async(url,init)=>{
+  assert.equal(url,'https://example.org/internal/read');assert.equal(init.headers['x-iceauth-business-lookup'],'1');
+  return Response.json({approval});
+ });
+ assert.deepEqual(proof,approval);
+ const headers=[];
+ const {client}=await connect(t,{businessApproval:proof,taskCalendar:'selected',allowTaskWrite:true,fetcher:async(url,init)=>{
+  headers.push(init.headers);return Response.json({result:{status:'saved'}});
+ }});
+ const listing=await client.listTools();
+ const result=await client.callTool({name,arguments:args});
+ assert.equal(headers[0]['x-iceauth-business-approval'],approval.approvalId);
+ assert.ok(!JSON.stringify([result,listing]).includes(approval.approvalId));
+ assert.equal(await lookupBusiness('https://example.org','key','token',async()=>Response.json({approval:{...approval,approvalId:'bad'}})),undefined);
+});

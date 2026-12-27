@@ -81,6 +81,11 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   const taskCalendar=remoteReadOnly&&reader&&"remoteTaskCalendar" in reader&&typeof reader.remoteTaskCalendar==="string"?reader.remoteTaskCalendar:undefined;
   const taskWrite=remoteReadOnly&&reader&&"remoteTaskWrite" in reader&&reader.remoteTaskWrite===true;
   const taskChallenge=remoteReadOnly&&reader&&"remoteTaskChallenge" in reader&&typeof reader.remoteTaskChallenge==="string"?reader.remoteTaskChallenge:undefined;
+  const businessPermission=remoteReadOnly&&reader&&"businessPermission" in reader?reader.businessPermission:undefined;
+  const withConsent=<T extends {description:string}>(tool:T)=>({...tool,
+    description:tool.description+" Requires separate ICEvent business consent and live calendar permissions.",
+    _meta:{securitySchemes:[{type:"oauth2",scopes:["icevent.read"]}]}
+  });
   const discoverTask=!!(taskWriter&&taskCalendar&&(taskWrite||taskChallenge));
   const subTodoWriter=remoteReadOnly&&reader&&"privateSubTodo" in reader&&typeof reader.privateSubTodo==="function"?reader.privateSubTodo:undefined;
   const subTodoCalendar=remoteReadOnly&&reader&&"remoteSubTodoCalendar" in reader&&typeof reader.remoteSubTodoCalendar==="string"?reader.remoteSubTodoCalendar:undefined;
@@ -111,7 +116,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,...availableCommentTools,...(discoverTask?taskTools:[]),...(discoverSubTodo?[privateSubTodoTool]:[]),...(discoverTodoWrite?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?eventWriteTools:[])] : []),
+      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,...availableCommentTools,...(discoverTask?(businessPermission==="icevent.todo.manage"?taskTools.map(withConsent):taskTools):[]),...(discoverSubTodo?[privateSubTodoTool]:[]),...(discoverTodoWrite?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?(businessPermission==="icevent.event.write"?eventWriteTools.map(withConsent):eventWriteTools):[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",

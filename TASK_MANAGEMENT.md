@@ -12,3 +12,9 @@ Refresh tool discovery and obtain fresh consent for icevent.read icevent.todo.ma
 ## Independent business consent
 
 When the client requests only icevent.read, ICEAuth may offer one separate permission registered for that client and enabled by the deployment. It defaults to none. The operator selects calendars and confirms the action summary. Changing a calendar or permission clears confirmation. The OAuth code and token remain read-only. A separately stored, expiring approval binds the exact user, client, audience, connection and calendar list. Revoking the parent grant invalidates it. The service-to-service lookup returns a proof to the MCP backend only. Every write verifies the proof, active grant, operation family, membership and live permissions. No approval transfers to a new session. This is a session authorization for up to 15 minutes, not a signature on individual mutations.
+
+## Private authorization diagnostics
+
+Deploy the matching ICEAuth renewal and status endpoint first. Refresh the client tool list and reconnect older grants. Call icevent_private_authorization_status with an empty object for session details or with a calendar ID string for live role and management checks. For example, use {"calendar":"682"} only if that calendar belongs to the grant.
+
+Check canManageTodos and canManageEvents alongside the calendar decision and the MCP write flags for this connection. Individual records still have their own restrictions. This check cannot see the client's cached tools or stored tokens. refreshIssued reports server issuance only. Reauthorize at reauthorizeBy or earlier if the client cannot refresh. Expired sessions cannot call this authenticated tool.

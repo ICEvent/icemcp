@@ -1,3 +1,4 @@
+import {statusTool} from "./authorizationStatus.js";
 import {taskTools,taskArguments} from "./taskTools.js";
 import {privateSubTodoTool,privateSubTodoArguments} from "./privateSubTodoTool.js";
 import {privateTodoCommentTools,privateTodoCommentListTool,privateTodoCommentAppendTool,privateTodoCommentArguments} from "./privateTodoCommentTools.js";
@@ -99,7 +100,8 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   const eventWriteChallenge=remoteReadOnly&&reader&&"remoteEventWriteChallenge" in reader&&typeof reader.remoteEventWriteChallenge==="string"?reader.remoteEventWriteChallenge:undefined;
   const discoverEventWrite=remoteEventWrite||!!(eventWriteCalendar&&eventWriteChallenge);
   const compatibilityTools=componentTools.filter(t=>!privateTools.some(p=>p.name===t.name));
-  const remoteTools = new Set([...compatibilityTools.map(t=>t.name),...availableCommentTools.map(t=>t.name),...(discoverTask?taskTools.map(t=>t.name):[]),...(discoverSubTodo?[privateSubTodoTool.name]:[]),...(discoverTodoWrite?[assignedTodoProgressTool.name]:[]),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,operatorDailyReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
+  const statusReader=remoteReadOnly&&reader&&"authorizationStatus" in reader&&typeof reader.authorizationStatus==="function"?reader.authorizationStatus:undefined;
+  const remoteTools = new Set([...(statusReader?[statusTool.name]:[]),...compatibilityTools.map(t=>t.name),...availableCommentTools.map(t=>t.name),...(discoverTask?taskTools.map(t=>t.name):[]),...(discoverSubTodo?[privateSubTodoTool.name]:[]),...(discoverTodoWrite?[assignedTodoProgressTool.name]:[]),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,operatorDailyReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
   const server = new Server(
     {
       name: "icemcp",
@@ -116,7 +118,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [...compatibilityTools,...availableCommentTools,...(discoverTask?(businessPermission==="icevent.todo.manage"?taskTools.map(withConsent):taskTools):[]),...(discoverSubTodo?[privateSubTodoTool]:[]),...(discoverTodoWrite?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?(businessPermission==="icevent.event.write"?eventWriteTools.map(withConsent):eventWriteTools):[])] : []),
+      ...(remoteReadOnly && !publicOnly ? [...(statusReader?[statusTool]:[]),...compatibilityTools,...availableCommentTools,...(discoverTask?(businessPermission==="icevent.todo.manage"?taskTools.map(withConsent):taskTools):[]),...(discoverSubTodo?[privateSubTodoTool]:[]),...(discoverTodoWrite?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?(businessPermission==="icevent.event.write"?eventWriteTools.map(withConsent):eventWriteTools):[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -344,6 +346,12 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
     }
     const a = (args ?? {}) as Record<string, unknown>;
+    if(name===statusTool.name){
+      if(!publicOnly&&statusReader){
+       try{return {content:[{type:"text",text:toText(await statusReader(a))}]};}catch{}
+      }
+      return {content:[{type:"text",text:"Authorization status unavailable. Check the selected calendar and connection. No permission inferred."}],isError:true};
+    }
     if (name === eventDetailTool.name || isEventWriteTool(name)) {
       if (!reader || !remoteReadOnly || publicOnly) return {content:[{type:"text",text:"Tool not available"}],isError:true};
       if (isEventWriteTool(name)) {

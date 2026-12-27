@@ -68,7 +68,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
       if (req.method !== "GET") return stop(405);
       res.setHeader("Content-Type","application/json");
       res.end(JSON.stringify({resource: cfg.resource, authorization_servers: [cfg.issuer],
-        scopes_supported: [scope,...(eventWrite?["icevent.event.write"]:[]),...(todoWrite?["icevent.todo.assignee.write"]:[]),...(commentEnabled?["icevent.todo.comment.write"]:[]),...(subTodoEnabled?["icevent.todo.subtask.write"]:[]),...(taskEnabled?["icevent.todo.manage"]:[]),...(tours?["icevent.propose"]:[])], bearer_methods_supported: ["header"]}));
+        scopes_supported: [scope,...(cfg.remote?["offline_access"]:[]),...(eventWrite?["icevent.event.write"]:[]),...(todoWrite?["icevent.todo.assignee.write"]:[]),...(commentEnabled?["icevent.todo.comment.write"]:[]),...(subTodoEnabled?["icevent.todo.subtask.write"]:[]),...(taskEnabled?["icevent.todo.manage"]:[]),...(tours?["icevent.propose"]:[])], bearer_methods_supported: ["header"]}));
       return;
     }
     // Offer alternatives on initial discovery only. ICEAuth issues at most one write scope.

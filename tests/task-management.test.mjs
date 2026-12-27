@@ -72,3 +72,29 @@ test('server proof never appears in MCP results or discovery, and is forwarded o
  assert.ok(!JSON.stringify([result,listing]).includes(approval.approvalId));
  assert.equal(await lookupBusiness('https://example.org','key','token',async()=>Response.json({approval:{...approval,approvalId:'bad'}})),undefined);
 });
+test('diagnostics distinguish independent approval from MCP availability without writes',async t=>{
+ const name='icevent_private_authorization_status';
+ const requests=[];
+ const status={oauthScopes:['icevent.read'],independentPermission:'icevent.todo.manage',readVersion:7,
+  accessExpiresAt:'2026-12-27T14:05:00.000Z',reauthorizeBy:'2026-12-27T14:15:00.000Z',
+  refreshIssued:true,renewalWindowOpen:true,calendarIds:['682'],calendar:{id:'682',role:'admin',read:true,todoManagement:'allowed',eventManagement:'not_granted'}};
+ for(const allowTaskWrite of [false,true]){
+  const {client,names}=await connect(t,{taskCalendar:'selected',allowTaskWrite,fetcher:async(url,init)=>{
+   requests.push([url,init.headers['x-iceauth-calendar'],init.headers['x-iceauth-check-access']]);
+   return Response.json({status});
+  }});
+  assert.ok(names.includes(name));
+  const result=await client.callTool({name,arguments:{calendar:'682'}});
+  const report=JSON.parse(result.content[0].text);
+  assert.equal(report.canManageTodos,allowTaskWrite);
+  assert.equal(report.canManageEvents,false);
+  assert.equal((await client.callTool({name,arguments:{calendar:'42'}})).isError,true);
+ }
+ assert.deepEqual(requests,Array(2).fill(['https://example.org/internal/read','682','1']));
+ assert.ok(!(await connect(t,{},true)).names.includes(name));
+});
+test('diagnostics discard malformed or secret-bearing replies',async t=>{
+ const {client}=await connect(t,{fetcher:async()=>Response.json({status:{access_token:'private-secret'}})});
+ const result=await client.callTool({name:'icevent_private_authorization_status',arguments:{}});
+ assert.ok(result.isError);assert.ok(!JSON.stringify(result).includes('private-secret'));
+});

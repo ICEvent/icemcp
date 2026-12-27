@@ -98,3 +98,21 @@ test('diagnostics discard malformed or secret-bearing replies',async t=>{
  const result=await client.callTool({name:'icevent_private_authorization_status',arguments:{}});
  assert.ok(result.isError);assert.ok(!JSON.stringify(result).includes('private-secret'));
 });
+test('dual approvals expose both tool families and isolate task proof',async t=>{
+ const approval=['icevent.todo.manage','icevent.event.write'].map((permission,i)=>({permission,approvalId:String(i).repeat(43)}));
+ const businessApproval=await lookupBusiness('https://example.org','key','token',async()=>Response.json({approval}));
+ assert.deepEqual(businessApproval,approval);
+ const headers=[];
+ const {client}=await connect(t,{businessApproval,taskCalendar:'selected',allowTaskWrite:true,eventWriteCalendar:'selected',allowEventWrite:true,fetcher:async(url,init)=>{
+  headers.push(init.headers);
+  return Response.json({result:{status:'saved',todoId:'1',subTodoIds:['2']}});
+ }});
+ const listing=await client.listTools();
+ for(const key of [name,'icevent_private_create_event'])assert.match(listing.tools.find(x=>x.name===key).description,/separate ICEvent/);
+ await client.callTool({name,arguments:args});
+ assert.equal(headers[0]['x-iceauth-business-approval'],approval[0].approvalId);
+ await client.callTool({name:'icevent_private_create_event',arguments:{calendar:'682',requestId:randomUUID(),
+  values:{title:'Test',start:'1800000000',end:'1800003600',tz:'America/Vancouver'}}});
+ assert.equal(headers[1]['x-iceauth-business-approval'],approval[1].approvalId);
+ for(const a of approval)assert.ok(!JSON.stringify(listing).includes(a.approvalId));
+});

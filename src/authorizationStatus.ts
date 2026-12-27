@@ -4,6 +4,7 @@ export const statusInput=z.strictObject({calendar:calendar.optional()});
 const eligibility=z.enum(["allowed","not_granted","role_denied","client_disabled","policy_denied","reconnect"]);
 export const statusResult=z.strictObject({
  oauthScopes:z.array(z.string().regex(/^icevent\.[a-z.]+$/)).max(2),
+ independentPermissions:z.array(z.enum(["icevent.todo.manage","icevent.event.write"])).max(2).optional(),
  independentPermission:z.enum(["icevent.todo.manage","icevent.event.write"]).nullable(),
  accessExpiresAt:z.iso.datetime(),reauthorizeBy:z.iso.datetime(),refreshIssued:z.boolean(),renewalWindowOpen:z.boolean(),
  calendarIds:z.array(calendar).max(100),readVersion:z.number().int(),

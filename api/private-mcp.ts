@@ -1,4 +1,4 @@
-import {lookupBusiness} from "../src/businessAccess.js";
+import {lookupBusiness,approvalsOf} from "../src/businessAccess.js";
 import { iceauthReader } from "../src/iceauthReader.js";
 import { signedWorkflow } from "../src/tourWorkflow.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -106,10 +106,10 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         const method=(req as IncomingMessage & {body?:{method?:string}}).body?.method;
         const approval=payload.scope===scope&&(eligible||taskEligible)&&(method==="tools/list"||method==="tools/call")
           ? await lookupBusiness(cfg.issuer,cfg.serviceKey!,token) : undefined;
-        const allowEventWrite=directEventWrite||!!(eligible&&approval?.permission==="icevent.event.write");
+        const allowEventWrite=directEventWrite||!!(eligible&&approvalsOf(approval).some(a=>a.permission==="icevent.event.write"));
         const directTaskWrite=taskEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.manage");
         const allowSubTodoWrite=subTodoEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.subtask.write");
-        const allowTaskWrite=directTaskWrite||!!(taskEligible&&approval?.permission==="icevent.todo.manage");
+        const allowTaskWrite=directTaskWrite||!!(taskEligible&&approvalsOf(approval).some(a=>a.permission==="icevent.todo.manage"));
         const discoverTask=taskEligible&&(payload.scope===scope||allowTaskWrite);
         const discoverSubTodo=subTodoEligible&&(payload.scope===scope||allowSubTodoWrite);
         if (manage || (payload.scope !== scope&&!allowEventWrite&&!allowTodoWrite&&!allowCommentWrite&&!allowSubTodoWrite&&!allowTaskWrite) || typeof payload.grant_id !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.grant_id) || !Array.isArray(resources) || !resources.length || resources.length>100 || !resources.every(r=>typeof r==="string" && /^calendar:[1-9][0-9]{0,19}$/.test(r))) return stop(403);

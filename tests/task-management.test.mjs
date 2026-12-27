@@ -139,3 +139,15 @@ test('three approvals keep comments off the task route and subtask off the comme
  const comment=['https://example.org/internal/todo-comment',approval[2].approvalId];
  assert.deepEqual(calls,[comment,comment,['https://example.org/internal/task-write',approval[0].approvalId]]);
 });
+
+test('explicit assignee status on a selected calendar, no implicit completion',async t=>{
+ const {client,calls}=await connect(t,{taskCalendar:'selected',allowTaskWrite:true,resources:['calendar:42','calendar:682']});
+ const name='icevent_private_change_todo_status';
+ const start={calendar:'42',id:'2572',assigned:true,expectedTitle:'验证协作流程',expectedStatus:'new',status:'progress',confirmed:true,requestId:randomUUID()};
+ for(const bad of [{status:'done'},{calendar:'44'},{confirmed:false},{status:'new'},{completionNote:'not a comment'}])
+  assert.ok((await client.callTool({name,arguments:{...start,...bad}})).isError);
+ assert.equal(calls.length,0);
+ assert.ok(!(await client.callTool({name,arguments:start})).isError);
+ assert.equal(calls[0][1].input.assigned,true);
+ assert.equal(calls[0][1].calendar,'42');
+});

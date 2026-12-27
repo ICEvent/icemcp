@@ -13,7 +13,7 @@ export const statusResult=z.strictObject({
 });
 export const statusTool={
  name:"icevent_private_authorization_status",
- description:"Check current session expiry, OAuth and independent business consent. Pass calendar for live role and Todo, subtask, private comment and Event eligibility. Without calendar returns session summary (and role if just one). refreshIssued means the server issued a refresh token, not that the client kept it. No write is attempted. Record-specific restrictions and client tool availability still apply.",
+ description:"Check current session expiry, OAuth and independent business consent. Pass calendar for live role and Todo, assigned status (requires Manage Todos v3 and current assignment), subtask, private comment and Event eligibility. Without calendar returns session summary (and role if just one). refreshIssued means the server issued a refresh token, not that the client kept it. No write is attempted. Record-specific restrictions and client tool availability still apply.",
  annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false,idempotentHint:true},
  _meta:{securitySchemes:[{type:"oauth2",scopes:["icevent.read"]}]},
  inputSchema:{type:"object" as const,additionalProperties:false,properties:{calendar:{type:"string",pattern:"^[1-9][0-9]{0,19}$"}}}

@@ -17,7 +17,7 @@ test('comment listing and append use dedicated private route and explicit commen
    const tools=(await client.listTools()).tools;
    assert.equal(tools.some(t=>t.name===read),['challenge','authorized'].includes(mode));
    assert.equal(tools.some(t=>t.name===write),['challenge','authorized'].includes(mode));
-   assert.equal(!!(await client.callTool({name:read,arguments:list})).isError,!['challenge','authorized'].includes(mode));
+   assert.equal(!!(await client.callTool({name:read,arguments:list})).isError,mode!=='authorized');
    const result=await client.callTool({name:write,arguments:append});
    assert.equal(!!result.isError,mode!=='authorized');
    if(mode==='challenge')assert.match(result._meta['mcp/www_authenticate'][0],/icevent.todo.comment.write/);
@@ -28,9 +28,9 @@ test('comment listing and append use dedicated private route and explicit commen
    }
   }finally{await client.close();await server.close()}
  }
- assert.equal(calls.length,3);
+ assert.equal(calls.length,2);
  for(const c of calls)assert.equal(c.url,'https://auth.example/internal/todo-comment');
- assert.deepEqual(calls[2].body,{calendar:'682',operation:'append_private_todo_comment',input:{todoId:'0',requestId:append.requestId,text:append.text}});
+ assert.deepEqual(calls[1].body,{calendar:'682',operation:'append_private_todo_comment',input:{todoId:'0',requestId:append.requestId,text:append.text}});
  const multi=iceauthReader({...base,resources:['calendar:682','calendar:683'],commentCalendar:'682',allowCommentWrite:true});
  await assert.rejects(multi.privateTodoComment(write,append));
  let attempts=0;const lost=iceauthReader({...base,commentCalendar:'682',allowCommentWrite:true,fetcher:async()=>{attempts++;throw Error('lost')}});

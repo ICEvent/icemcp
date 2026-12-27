@@ -11,7 +11,7 @@ export const privateTodoCommentListTool={
 };
 export const privateTodoCommentAppendTool={
  name:"icevent_private_append_private_todo_comment",
- description:"Append an independent private comment under the current authenticated identity, only after explicit operator request. Supply a fresh lowercase UUID v4 requestId for each distinct comment; never retry an uncertain response automatically. No task status, description, assignee or other field changes. Manage Comments consent and native Todo ACL required.",
+ description:"Append an independent private comment under the current authenticated identity, only after explicit operator request. For delegated collaboration read all pages first, post clarification questions and progress here, and verify replies by reading the thread. Never copy private text to public comments. Supply a fresh lowercase UUID v4 requestId for each distinct comment; never retry an uncertain response automatically. No task status, description, assignee or other field changes. Manage Comments consent and native Todo ACL required.",
  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:true},
  _meta:{securitySchemes:[{type:"oauth2",scopes:["icevent.read","icevent.todo.comment.write"]}]},
  inputSchema:{...z.toJSONSchema(append,{target:"draft-7"}),type:"object" as const}

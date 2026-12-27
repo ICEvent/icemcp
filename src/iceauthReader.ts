@@ -32,7 +32,8 @@ export function iceauthReader({businessApproval,issuer,key,token,resources,allow
   const eventEnabled=allowEventWrite&&(eventWriteCalendar==="selected"||eventWriteCalendar===id);
   const comments=allowCommentWrite&&(commentCalendar==="selected"||commentCalendar===id);
   return {...status,canManageComments:comments&&status.calendar.commentManagement==="allowed",
-   canCreateSubtask:todoEnabled&&status.calendar.taskVersion===2&&status.calendar.todoManagement==="allowed",
+   canUpdateAssignedStatus:todoEnabled&&status.calendar.taskVersion===3&&status.calendar.todoManagement==="allowed",
+   canCreateSubtask:todoEnabled&&[2,3].includes(status.calendar.taskVersion??1)&&status.calendar.todoManagement==="allowed",
    canManageTodos:todoEnabled&&status.calendar.todoManagement==="allowed",
    canManageEvents:eventEnabled&&status.calendar.eventManagement==="allowed",
    mcpTodoWriteEnabled:todoEnabled,mcpEventWriteEnabled:eventEnabled};

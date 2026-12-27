@@ -9,7 +9,7 @@ const existing={...base,id,expectedTitle:title,expectedStatus:status};
 const definitions=[
  ["create_todo_with_subs","Create one private unassigned task and 0–25 children. Check calendar_todos first. Duplicate root titles are blocked.",z.strictObject({...base,...fields,subs:z.array(title).max(25)})],
  ["update_todo","Replace title, description, priority and due date of your own private unassigned ordinary task. Read get_todo first and preserve unchanged values.",z.strictObject({...existing,...fields})],
- ["change_todo_status","Change status of your own private unassigned ordinary task. Read get_todo first.",z.strictObject({...existing,status})]
+ ["change_todo_status","Read get_todo first. For your own unassigned private task omit assigned. For a private ordinary task assigned to you set assigned=true (Manage Todos v3, canUpdateAssignedStatus). Start authorized work with new to progress. Completion requires explicit user confirmation and completionNote for assigned tasks. Native assigned status adds a progress record to the description. Ask questions via private comments with separate consent.",z.strictObject({...existing,status,assigned:z.literal(true).optional(),completionNote:z.string().trim().min(1).max(2000).optional()})]
 ] as const;
 const prefix="icevent_private_";
 export const taskTools=definitions.map(([operation,description,schema])=>({
@@ -24,5 +24,12 @@ export function taskArguments(name:string,args:unknown){
  if(!def)throw Error("Unknown task operation");
  const command=def[2].parse(args);
  if("title" in command&&(!command.title.trim()||BigInt(command.dueDate)>253402300799n))throw Error("Invalid fields");
+ if("status" in command){
+  if(command.assigned){
+   if(command.status==="done"){
+    if(command.expectedStatus==="done"||!command.completionNote||Buffer.byteLength(command.completionNote)>2000)throw Error("Completion note required");
+   }else if(command.status!=="progress"||command.expectedStatus!=="new"||command.completionNote!==undefined)throw Error("Invalid transition");
+  }else if(command.completionNote!==undefined)throw Error("Unexpected note");
+ }
  return command;
 }

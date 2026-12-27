@@ -116,3 +116,26 @@ test('dual approvals expose both tool families and isolate task proof',async t=>
  assert.equal(headers[1]['x-iceauth-business-approval'],approval[1].approvalId);
  for(const a of approval)assert.ok(!JSON.stringify(listing).includes(a.approvalId));
 });
+test('three approvals keep comments off the task route and subtask off the comment route',async t=>{
+ const approval=['icevent.todo.manage','icevent.event.write','icevent.todo.comment.write'].map((permission,i)=>({permission,approvalId:String(i).repeat(43)}));
+ const businessApproval=await lookupBusiness('https://example.org','key','token',async()=>Response.json({approval}));
+ assert.deepEqual(businessApproval,approval);
+ const calls=[];
+ const {client}=await connect(t,{businessApproval,taskCalendar:'selected',commentCalendar:'selected',allowTaskWrite:true,allowCommentWrite:true,
+ resources:['calendar:682','calendar:117'],fetcher:async(url,init)=>{
+  calls.push([url,init.headers['x-iceauth-business-approval']]);
+  return Response.json({result:{status:'saved'}});
+ }});
+ const calendar='117',todoId='1';
+ for(const [name,fields] of [
+  ['list_private_todo_comments',{todoId,offset:'0'}],
+  ['append_private_todo_comment',{todoId,text:'准备材料',requestId:randomUUID()}],
+  ['create_private_sub_todo',{parentTodoId:todoId,expectedParentTitle:'Parent',expectedParentStatus:'new',requestId:randomUUID(),title:'Child',description:'',assignee:'aaaaa-aa',dueDate:'0',priority:'low'}]
+ ]){
+  const params={name:'icevent_private_'+name,arguments:{calendar,...fields}};
+  assert.ok(!(await client.callTool(params)).isError);
+  assert.ok((await client.callTool({...params,arguments:{...params.arguments,calendar:'42'}})).isError);
+ }
+ const comment=['https://example.org/internal/todo-comment',approval[2].approvalId];
+ assert.deepEqual(calls,[comment,comment,['https://example.org/internal/task-write',approval[0].approvalId]]);
+});

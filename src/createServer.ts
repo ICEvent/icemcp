@@ -87,6 +87,9 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
     description:tool.description+" Requires separate ICEvent business consent and live calendar permissions.",
     _meta:{securitySchemes:[{type:"oauth2",scopes:["icevent.read"]}]}
   });
+  const commentTools=businessPermissions.includes("icevent.todo.comment.write")?availableCommentTools.map(withConsent):availableCommentTools;
+  const managedChild=businessPermissions.includes("icevent.todo.manage")?withConsent(privateSubTodoTool):
+   {...privateSubTodoTool,_meta:{securitySchemes:[{type:"oauth2",scopes:["icevent.read","icevent.todo.manage"]}]}};
   const discoverTask=!!(taskWriter&&taskCalendar&&(taskWrite||taskChallenge));
   const subTodoWriter=remoteReadOnly&&reader&&"privateSubTodo" in reader&&typeof reader.privateSubTodo==="function"?reader.privateSubTodo:undefined;
   const subTodoCalendar=remoteReadOnly&&reader&&"remoteSubTodoCalendar" in reader&&typeof reader.remoteSubTodoCalendar==="string"?reader.remoteSubTodoCalendar:undefined;
@@ -118,7 +121,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...(remoteReadOnly && !publicOnly ? [...(statusReader?[statusTool]:[]),...compatibilityTools,...availableCommentTools,...(discoverTask?(businessPermissions.includes("icevent.todo.manage")?taskTools.map(withConsent):taskTools):[]),...(discoverSubTodo?[privateSubTodoTool]:[]),...(discoverTodoWrite?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?(businessPermissions.includes("icevent.event.write")?eventWriteTools.map(withConsent):eventWriteTools):[])] : []),
+      ...(remoteReadOnly && !publicOnly ? [...(statusReader?[statusTool]:[]),...compatibilityTools,...commentTools,...(discoverTask?(businessPermissions.includes("icevent.todo.manage")?taskTools.map(withConsent):taskTools):[]),...(discoverSubTodo?[taskWrite?managedChild:privateSubTodoTool]:[]),...(discoverTodoWrite?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?(businessPermissions.includes("icevent.event.write")?eventWriteTools.map(withConsent):eventWriteTools):[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
       {
         name: "icevent_list_public_events",
@@ -379,7 +382,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       if(publicOnly||!remoteReadOnly||!discoverSubTodo||!subTodoWriter)return {content:[{type:"text",text:"Tool not available"}],isError:true};
       let command;
       try{command=privateSubTodoArguments(a)}catch{return {content:[{type:"text",text:"Invalid private subtask request."}],isError:true}}
-      if(command.calendar!==subTodoCalendar)return {content:[{type:"text",text:"Subtask creation unavailable for this Calendar."}],isError:true};
+      if(subTodoCalendar!=="selected"&&command.calendar!==subTodoCalendar)return {content:[{type:"text",text:"Subtask creation unavailable for this Calendar."}],isError:true};
       if(!subTodoWrite)return {content:[{type:"text",text:"Subtask creation requires separate OAuth consent. No task was created."}],isError:true,_meta:{"mcp/www_authenticate":[subTodoChallenge!]}};
       try{return {content:[{type:"text",text:toText(await subTodoWriter(command))}]};}
       catch{return {content:[{type:"text",text:"Subtask creation unavailable or uncertain. Read the parent children; never retry automatically."}],isError:true};}
@@ -388,8 +391,8 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       if(publicOnly||!remoteReadOnly||!commentReader||!commentCalendar||!availableCommentTools.some(t=>t.name===name))return {content:[{type:"text",text:"Tool not available"}],isError:true};
       let command;
       try{command=privateTodoCommentArguments(name,a)}catch{return {content:[{type:"text",text:"Invalid private comment request."}],isError:true}}
-      if(command.calendar!==commentCalendar)return {content:[{type:"text",text:"Private comment unavailable for this Calendar."}],isError:true};
-      if(name===privateTodoCommentAppendTool.name&&!commentWrite)return {content:[{type:"text",text:"Private comment requires separate OAuth consent. No comment was saved."}],isError:true,_meta:{"mcp/www_authenticate":[commentChallenge!]}};
+      if(commentCalendar!=="selected"&&command.calendar!==commentCalendar)return {content:[{type:"text",text:"Private comment unavailable for this Calendar."}],isError:true};
+      if(!commentWrite)return {content:[{type:"text",text:"Select Manage Comments to view or append private Todo comments. No comment was saved."}],isError:true,_meta:{"mcp/www_authenticate":[commentChallenge!]}};
       try{return {content:[{type:"text",text:toText(await commentReader(name,command))}]};}
       catch{return {content:[{type:"text",text:"Private comment unavailable or outcome uncertain. Never retry automatically; read the current comments."}],isError:true};}
     }

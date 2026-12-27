@@ -45,9 +45,9 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     const todoCalendar=process.env.ICEVENT_TODO_WRITE_CALENDAR;
     const todoClient=process.env.ICEVENT_TODO_WRITE_CLIENT_ID;
     const todoWrite=cfg.remote&&process.env.ICEVENT_TODO_WRITE_ENABLED==="true"&&typeof todoCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(todoCalendar)&&typeof todoClient==="string"&&!!todoClient.trim()&&todoClient.length<=256&&todoClient!=="icevent-gemini";
-    const commentCalendar=process.env.ICEVENT_TODO_COMMENT_CALENDAR;
+    const commentCalendar=selectedCalendars?"selected":process.env.ICEVENT_TODO_COMMENT_CALENDAR;
     const commentClient=process.env.ICEVENT_TODO_COMMENT_CLIENT_ID;
-    const commentEnabled=cfg.remote&&process.env.ICEVENT_TODO_COMMENT_ENABLED==="true"&&typeof commentCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(commentCalendar)&&typeof commentClient==="string"&&!!commentClient.trim()&&commentClient.length<=256&&commentClient!=="icevent-gemini";
+    const commentEnabled=cfg.remote&&process.env.ICEVENT_TODO_COMMENT_ENABLED==="true"&&typeof commentCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(commentCalendar))&&typeof commentClient==="string"&&!!commentClient.trim()&&commentClient.length<=256&&commentClient!=="icevent-gemini";
     const taskCalendar=selectedCalendars?"selected":process.env.ICEVENT_TASK_WRITE_CALENDAR,taskClient=process.env.ICEVENT_TASK_WRITE_CLIENT_ID;
     const subTodoCalendar=process.env.ICEVENT_SUBTODO_WRITE_CALENDAR,subTodoClient=process.env.ICEVENT_SUBTODO_WRITE_CLIENT_ID;
     const taskEnabled=cfg.remote&&process.env.ICEVENT_TASK_WRITE_ENABLED==="true"&&typeof taskCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(taskCalendar))&&typeof taskClient==="string"&&!!taskClient.trim()&&taskClient.length<=256&&taskClient!=="icevent-gemini";
@@ -98,14 +98,16 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         const directEventWrite=eligible&&(selectedCalendars||resources.length===1)&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.event.write");
         const todoEligible=todoWrite&&payload.client_id===todoClient&&Array.isArray(resources)&&resources.includes("calendar:"+todoCalendar);
         const allowTodoWrite=todoEligible&&resources.length===1&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.assignee.write");
-        const commentEligible=commentEnabled&&payload.client_id===commentClient&&Array.isArray(resources)&&resources.length===1&&resources[0]==="calendar:"+commentCalendar;
-        const allowCommentWrite=commentEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.comment.write");
-        const discoverComment=commentEligible&&(payload.scope===scope||allowCommentWrite);
+        const commentEligible=commentEnabled&&payload.client_id===commentClient&&Array.isArray(resources)&&(selectedCalendars||(resources.length===1&&resources[0]==="calendar:"+commentCalendar));
+        const directCommentWrite=commentEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.comment.write");
+
         const taskEligible=taskEnabled&&payload.client_id===taskClient&&Array.isArray(resources)&&(selectedCalendars||(resources.length===1&&resources[0]==="calendar:"+taskCalendar));
         const subTodoEligible=subTodoEnabled&&payload.client_id===subTodoClient&&Array.isArray(resources)&&resources.length===1&&resources[0]==="calendar:"+subTodoCalendar;
         const method=(req as IncomingMessage & {body?:{method?:string}}).body?.method;
-        const approval=payload.scope===scope&&(eligible||taskEligible)&&(method==="tools/list"||method==="tools/call")
+        const approval=payload.scope===scope&&(eligible||taskEligible||commentEligible)&&(method==="tools/list"||method==="tools/call")
           ? await lookupBusiness(cfg.issuer,cfg.serviceKey!,token) : undefined;
+        const allowCommentWrite=directCommentWrite||!!(commentEligible&&approvalsOf(approval).some(a=>a.permission==="icevent.todo.comment.write"));
+        const discoverComment=commentEligible&&(payload.scope===scope||allowCommentWrite);
         const allowEventWrite=directEventWrite||!!(eligible&&approvalsOf(approval).some(a=>a.permission==="icevent.event.write"));
         const directTaskWrite=taskEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.manage");
         const allowSubTodoWrite=subTodoEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.subtask.write");

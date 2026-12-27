@@ -1,6 +1,6 @@
 import {taskArguments} from "./taskTools.js";
 import {privateSubTodoArguments,privateSubTodoTool} from "./privateSubTodoTool.js";
-import {privateTodoCommentArguments,privateTodoCommentAppendTool} from "./privateTodoCommentTools.js";
+import {privateTodoCommentArguments} from "./privateTodoCommentTools.js";
 import {assignedTodoChangeArguments,assignedTodoProgressTool} from "./assignedTodoWriteTool.js";
 import {validComponentArguments} from "./componentTools.js";
 import {eventArguments,eventDetailTool,isEventWriteTool} from './eventTools.js';
@@ -30,7 +30,10 @@ export function iceauthReader({businessApproval,issuer,key,token,resources,allow
   const id=status.calendar.id;
   const todoEnabled=allowTaskWrite&&(taskCalendar==="selected"||taskCalendar===id);
   const eventEnabled=allowEventWrite&&(eventWriteCalendar==="selected"||eventWriteCalendar===id);
-  return {...status,canManageTodos:todoEnabled&&status.calendar.todoManagement==="allowed",
+  const comments=allowCommentWrite&&(commentCalendar==="selected"||commentCalendar===id);
+  return {...status,canManageComments:comments&&status.calendar.commentManagement==="allowed",
+   canCreateSubtask:todoEnabled&&status.calendar.taskVersion===2&&status.calendar.todoManagement==="allowed",
+   canManageTodos:todoEnabled&&status.calendar.todoManagement==="allowed",
    canManageEvents:eventEnabled&&status.calendar.eventManagement==="allowed",
    mcpTodoWriteEnabled:todoEnabled,mcpEventWriteEnabled:eventEnabled};
  };
@@ -71,9 +74,8 @@ export function iceauthReader({businessApproval,issuer,key,token,resources,allow
  };
  const privateTodoComment=async(name:string,args:unknown)=>{
   const {calendar,...input}=privateTodoCommentArguments(name,args);
-  if(!commentCalendar||calendar!==commentCalendar||resources.length!==1||resources[0]!=="calendar:"+calendar||
-     (name===privateTodoCommentAppendTool.name&&!allowCommentWrite))throw Error("Unavailable");
-  const response=await fetcher(issuer+"/internal/todo-comment",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:name.slice("icevent_private_".length),input})});
+  if(!allowCommentWrite||!commentCalendar||(commentCalendar!=="selected"&&(calendar!==commentCalendar||resources.length!==1))||!resources.includes("calendar:"+calendar))throw Error("Unavailable");
+  const response=await fetcher(issuer+"/internal/todo-comment",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{...proof("icevent.todo.comment.write"),"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:name.slice("icevent_private_".length),input})});
   if(!response.ok)throw Error("Unavailable");
   const data=await response.json();
   if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error("Unavailable");
@@ -90,12 +92,13 @@ export function iceauthReader({businessApproval,issuer,key,token,resources,allow
  };
  const privateSubTodo=async(args:unknown)=>{
   const {calendar,...input}=privateSubTodoArguments(args);
-  if(!allowSubTodoWrite||!subTodoCalendar||calendar!==subTodoCalendar||resources.length!==1||resources[0]!=="calendar:"+calendar)throw Error("Unavailable");
-  const response=await fetcher(issuer+"/internal/subtodo-write",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:privateSubTodoTool.name.slice("icevent_private_".length),input})});
+  const managed=allowTaskWrite&&taskCalendar&&(taskCalendar==="selected"||(taskCalendar===calendar&&resources.length===1));
+  if(!resources.includes("calendar:"+calendar)||(!managed&&(!allowSubTodoWrite||!subTodoCalendar||calendar!==subTodoCalendar||resources.length!==1)))throw Error("Unavailable");
+  const response=await fetcher(issuer+(managed?"/internal/task-write":"/internal/subtodo-write"),{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{...(managed?proof("icevent.todo.manage"):{}),"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:privateSubTodoTool.name.slice("icevent_private_".length),input})});
   if(!response.ok)throw Error("Unavailable");
   const data=await response.json();
   if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error("Unavailable");
   return data.result;
  };
- return Object.assign(read,{authorizationStatus,businessPermissions:approvals.map(a=>a.permission),remoteReadOnly:true as const,remoteEventWrite:allowEventWrite,remoteEventWriteCalendar:eventWriteCalendar,remoteEventWriteChallenge:eventWriteChallenge,remoteAssigneeTodoWrite:allowTodoWrite,assigneeTodoWrite,remoteTodoWriteCalendar:todoWriteCalendar,remoteTodoWriteChallenge:todoWriteChallenge,remoteCommentCalendar:commentCalendar,remoteCommentWrite:allowCommentWrite,remoteCommentWriteChallenge:commentWriteChallenge,privateTodoComment,remoteSubTodoCalendar:subTodoCalendar,remoteSubTodoWrite:allowSubTodoWrite,remoteSubTodoChallenge:subTodoChallenge,privateSubTodo,remoteTaskCalendar:taskCalendar,remoteTaskWrite:allowTaskWrite,remoteTaskChallenge:taskChallenge,privateTask});
+ return Object.assign(read,{authorizationStatus,businessPermissions:approvals.map(a=>a.permission),remoteReadOnly:true as const,remoteEventWrite:allowEventWrite,remoteEventWriteCalendar:eventWriteCalendar,remoteEventWriteChallenge:eventWriteChallenge,remoteAssigneeTodoWrite:allowTodoWrite,assigneeTodoWrite,remoteTodoWriteCalendar:todoWriteCalendar,remoteTodoWriteChallenge:todoWriteChallenge,remoteCommentCalendar:commentCalendar,remoteCommentWrite:allowCommentWrite,remoteCommentWriteChallenge:commentWriteChallenge,privateTodoComment,remoteSubTodoCalendar:allowTaskWrite?taskCalendar:subTodoCalendar,remoteSubTodoWrite:allowTaskWrite||allowSubTodoWrite,remoteSubTodoChallenge:subTodoChallenge,privateSubTodo,remoteTaskCalendar:taskCalendar,remoteTaskWrite:allowTaskWrite,remoteTaskChallenge:taskChallenge,privateTask});
 }

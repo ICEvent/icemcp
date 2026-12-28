@@ -4,12 +4,12 @@ export const statusInput=z.strictObject({calendar:calendar.optional()});
 const eligibility=z.enum(["allowed","not_granted","role_denied","client_disabled","policy_denied","reconnect"]);
 export const statusResult=z.strictObject({
  oauthScopes:z.array(z.string().regex(/^icevent\.[a-z.]+$/)).max(2),
- independentPermissions:z.array(z.enum(["icevent.todo.manage","icevent.event.write","icevent.todo.comment.write"])).max(3).optional(),
- independentPermission:z.enum(["icevent.todo.manage","icevent.event.write","icevent.todo.comment.write"]).nullable(),
+ independentPermissions:z.array(z.enum(["icevent.todo.manage","icevent.event.write","icevent.todo.comment.write","icevent.expense.create"])).max(4).optional(),
+ independentPermission:z.enum(["icevent.todo.manage","icevent.event.write","icevent.todo.comment.write","icevent.expense.create"]).nullable(),
  accessExpiresAt:z.iso.datetime(),reauthorizeBy:z.iso.datetime(),refreshIssued:z.boolean(),renewalWindowOpen:z.boolean(),
  calendarIds:z.array(calendar).max(100),readVersion:z.number().int(),
  calendar:z.strictObject({id:calendar,role:z.enum(["viewer","editor","admin"]).nullable(),
-  read:z.boolean(),taskVersion:z.number().int().optional(),commentManagement:eligibility.optional(),todoManagement:eligibility,eventManagement:eligibility}).optional()
+  read:z.boolean(),taskVersion:z.number().int().optional(),expenseCreation:eligibility.optional(),commentManagement:eligibility.optional(),todoManagement:eligibility,eventManagement:eligibility}).optional()
 });
 export const statusTool={
  name:"icevent_private_authorization_status",

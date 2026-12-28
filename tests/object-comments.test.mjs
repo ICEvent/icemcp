@@ -19,3 +19,12 @@ test('calendar and note threads require canonical scoped identifiers',()=>{
   assert.throws(()=>request('note','abc'));
  }
 });
+test('managed events and bounties reuse native targets without edit payloads',()=>{
+ for(const kind of ['event','todo','tour','invoice','calendar','note']){
+  const target={kind,objectId:'42'};
+  const input={calendar:'42',target,text:'reply',requestId:'10101010-1234-4567-89ab-123456789abc'};
+  assert.deepEqual(parse(append.name,input),input);
+  for(const extra of [{status:'done'},{owner:'another'},{todoId:'42'},{canEdit:true}])
+   assert.throws(()=>parse(append.name,{...input,...extra}));
+ }
+});

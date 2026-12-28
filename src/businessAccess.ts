@@ -11,7 +11,7 @@ export async function lookupBusiness(issuer:string,key:string,token:string,fetch
   const {approval}=await response.json() as {approval?:Approval|Approval[]};
   const list=approvalsOf(approval);
   if(list.length&&list.length<=4&&new Set(list.map(a=>a.permission)).size===list.length&&
-     new Set(list.map(a=>a.approvalId)).size===list.length&&list.every(approval=>["icevent.todo.manage","icevent.event.write","icevent.todo.comment.write","icevent.expense.create"].includes(approval.permission)&&
+     new Set(list.map(a=>a.approvalId)).size===list.length&&list.every(approval=>["icevent.todo.manage","icevent.event.write","icevent.todo.comment.write","icevent.expense.create","icevent.finance.manage"].includes(approval.permission)&&
      typeof approval.approvalId==="string"&&/^[A-Za-z0-9_-]{43}$/.test(approval.approvalId)))return approval;
  }catch{ /* Lookup failure never grants access. */ }
 }

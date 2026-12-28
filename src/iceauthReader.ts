@@ -1,3 +1,4 @@
+import {financeArguments,financePermission,financeTools} from "./financeWrites.js";
 import {receiptArguments,receiptPermission,receiptTool} from "./receipt.js";
 import {taskArguments} from "./taskTools.js";
 import {privateSubTodoArguments,privateSubTodoTool} from "./privateSubTodoTool.js";
@@ -32,7 +33,9 @@ export function iceauthReader({businessApproval,issuer,key,token,resources,allow
   const todoEnabled=allowTaskWrite&&(taskCalendar==="selected"||taskCalendar===id);
   const eventEnabled=allowEventWrite&&(eventWriteCalendar==="selected"||eventWriteCalendar===id);
   const comments=allowCommentWrite&&(commentCalendar==="selected"||commentCalendar===id);
-  return {...status,canCreateExpense:approvals.some(a=>a.permission===receiptPermission)&&
+  const managedFinance=approvals.some(a=>a.permission===financePermission);
+  return {...status,canManageFinance:managedFinance&&(taskCalendar==="selected"||taskCalendar===id)&&status.calendar.financeManagement==="allowed",
+   canCreateExpense:(managedFinance||approvals.some(a=>a.permission===receiptPermission))&&
    (taskCalendar==="selected"||taskCalendar===id)&&status.calendar.expenseCreation==="allowed",
    canManageComments:comments&&status.calendar.commentManagement==="allowed",
    canUpdateAssignedStatus:todoEnabled&&status.calendar.taskVersion===3&&status.calendar.todoManagement==="allowed",
@@ -87,10 +90,13 @@ export function iceauthReader({businessApproval,issuer,key,token,resources,allow
  };
  const privateTask=async(name:string,args:unknown)=>{
   const receipt=name===receiptTool.name;
-  const {calendar,...input}=receipt?receiptArguments(args):taskArguments(name,args);
-  const allowed=receipt?approvals.some(a=>a.permission===receiptPermission):allowTaskWrite;
+  const financial=financeTools.some(t=>t.name===name);
+  const managed=financial||(receipt&&approvals.some(a=>a.permission===financePermission));
+  const operation=receipt&&managed?"create_finance_receipt":name.slice("icevent_private_".length);
+  const {calendar,...input}=receipt?receiptArguments(args):financial?financeArguments(name,args):taskArguments(name,args);
+  const allowed=managed?approvals.some(a=>a.permission===financePermission):receipt?approvals.some(a=>a.permission===receiptPermission):allowTaskWrite;
   if(!allowed||!taskCalendar||(taskCalendar!=="selected"&&(calendar!==taskCalendar||resources.length!==1))||!resources.includes("calendar:"+calendar))throw Error("Unavailable");
-  const response=await fetcher(issuer+"/internal/task-write",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{...proof(receipt?receiptPermission:"icevent.todo.manage"),"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation:name.slice("icevent_private_".length),input})});
+  const response=await fetcher(issuer+"/internal/task-write",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(55000),headers:{...proof(managed?financePermission:receipt?receiptPermission:"icevent.todo.manage"),"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation,input})});
   if(!response.ok)throw Error("Unavailable");
   const data=await response.json();
   if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error("Unavailable");

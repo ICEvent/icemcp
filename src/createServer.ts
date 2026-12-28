@@ -1,4 +1,5 @@
 import {statusTool} from "./authorizationStatus.js";
+import {financeArguments,financePermission,financeTools} from "./financeWrites.js";
 import {receiptArguments,receiptPermission,receiptTool} from "./receipt.js";
 import {taskTools,taskArguments} from "./taskTools.js";
 import {privateSubTodoTool,privateSubTodoArguments} from "./privateSubTodoTool.js";
@@ -88,7 +89,9 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
     description:tool.description+" Requires separate ICEvent business consent and live calendar permissions.",
     _meta:{securitySchemes:[{type:"oauth2",scopes:["icevent.read"]}]}
   });
-  const receiptTools=taskWriter&&taskCalendar&&businessPermissions.includes(receiptPermission)?[withConsent(receiptTool)]:[];
+  const managedFinance=businessPermissions.includes(financePermission);
+  const receiptTools=taskWriter&&taskCalendar&&managedFinance?[withConsent(receiptTool),...financeTools.map(withConsent)]:
+   taskWriter&&taskCalendar&&businessPermissions.includes(receiptPermission)?[withConsent(receiptTool)]:[];
   const commentTools=businessPermissions.includes("icevent.todo.comment.write")?availableCommentTools.map(withConsent):availableCommentTools;
   const managedChild=businessPermissions.includes("icevent.todo.manage")?withConsent(privateSubTodoTool):
    {...privateSubTodoTool,_meta:{securitySchemes:[{type:"oauth2",scopes:["icevent.read","icevent.todo.manage"]}]}};
@@ -371,12 +374,12 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       try { return {content:[{type:"text",text:toText(await reader(name,a))}]}; }
       catch { return {content:[{type:"text",text:isEventWriteTool(name)?"Event write unavailable or outcome uncertain. Read the current calendar or event before considering another request; never retry automatically.":"Event unavailable. Check arguments, access and service availability."}],isError:true}; }
     }
-    if(name===receiptTool.name){
-      if(publicOnly||!receiptTools.length||!taskWriter)return {content:[{type:"text",text:"Tool not available"}],isError:true};
+    if(name===receiptTool.name||financeTools.some(t=>t.name===name)){
+      if(publicOnly||!receiptTools.some(t=>t.name===name)||!taskWriter)return {content:[{type:"text",text:"Tool not available"}],isError:true};
       let command;
-      try{command=receiptArguments(a)}catch{return {content:[{type:"text",text:"Check receipt fields, date and totals in cents."}],isError:true}}
+      try{command=name===receiptTool.name?receiptArguments(a):financeArguments(name,a)}catch{return {content:[{type:"text",text:"Check financial fields, date and totals in cents."}],isError:true}}
       try{return {content:[{type:"text",text:toText(await taskWriter(name,command))}]};}
-      catch{return {content:[{type:"text",text:"Expense unavailable or unconfirmed. Check expenses before retrying."}],isError:true};}
+      catch{return {content:[{type:"text",text:"Financial write unavailable or unconfirmed. Check Ledger before retrying."}],isError:true};}
     }
     if(taskTools.some(t=>t.name===name)){
       if(publicOnly||!remoteReadOnly||!discoverTask||!taskWriter)return {content:[{type:"text",text:"Tool not available"}],isError:true};

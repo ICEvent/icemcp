@@ -86,11 +86,11 @@ test('private HTTP ingress requires opt-in and exactly signed combined event-wri
  const write='icevent.read icevent.event.write';
  assert.equal((await list(write)).status,403);
  const path='/.well-known/oauth-protected-resource/mcp/private';
- assert.deepEqual((await (await fetch(root+path)).json()).scopes_supported,['icevent.read']);
+ assert.deepEqual((await (await fetch(root+path)).json()).scopes_supported,['icevent.read','offline_access']);
  process.env.ICEVENT_EVENT_WRITE_ENABLED='true';
- assert.deepEqual((await (await fetch(root+path)).json()).scopes_supported,['icevent.read']);
+ assert.deepEqual((await (await fetch(root+path)).json()).scopes_supported,['icevent.read','offline_access']);
  process.env.ICEVENT_EVENT_WRITE_CALENDAR=calendar;process.env.ICEVENT_EVENT_WRITE_CLIENT_ID='agent';
- assert.deepEqual((await (await fetch(root+path)).json()).scopes_supported,['icevent.read','icevent.event.write']);
+ assert.deepEqual((await (await fetch(root+path)).json()).scopes_supported,['icevent.read','offline_access','icevent.event.write']);
  const r=await list('icevent.read');assert.equal(r.status,200);
  const readNames=(await r.json()).result.tools.map(t=>t.name);
  assert.ok(readNames.includes(eventDetailTool.name));assert.ok(readNames.includes('icevent_private_create_event'));

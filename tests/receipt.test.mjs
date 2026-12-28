@@ -21,6 +21,7 @@ for(const permission of [receiptPermission,'icevent.todo.manage'])test('receipt 
  try{
   const name=receiptTool.name,authorized=permission===receiptPermission;
   assert.equal((await client.listTools()).tools.some(t=>t.name===name),authorized);
+  assert.ok(!(await client.listTools()).tools.some(t=>t.name.endsWith("record_payment")));
   for(const change of [{calendar:'682'},{tax:0},{confirmed:false}]){
    assert.ok((await client.callTool({name,arguments:{...args,...change}})).isError);
   }
@@ -28,5 +29,33 @@ for(const permission of [receiptPermission,'icevent.todo.manage'])test('receipt 
   const result=await client.callTool({name,arguments:args});
   assert.equal(!!result.isError,!authorized);
   assert.equal(calls,authorized?1:0);
+ }finally{await client.close();await server.close()}
+});
+test('finance exposes four tools with separate proof, preserving receipt name',async()=>{
+ const operations=[];
+ const reader=iceauthReader({issuer:'https://example.org',key:randomBytes(32).toString('base64url'),token:'test',resources:['calendar:42'],taskCalendar:'selected',
+  businessApproval:{permission:'icevent.finance.manage',approvalId:'f'.repeat(43)},fetcher:async(url,opts)=>{
+   assert.equal(opts.headers['x-iceauth-business-approval'],'f'.repeat(43));
+   operations.push(JSON.parse(opts.body).operation);
+   return Response.json({result:{status:'saved'}});
+  }});
+ const server=createMcpServer(false,reader),client=new Client({name:'test',version:'1'});
+ const [a,b]=InMemoryTransport.createLinkedPair();
+ await server.connect(a);await client.connect(b);
+ try{
+  const {merchant,subtotal,tax,...rest}=args;
+  const base={...rest,payer:'Customer',payee:'Business'};
+  const tools=(await client.listTools()).tools.map(t=>t.name);
+  for(const [op,input] of [
+   ['create_receipt_expense',args],
+   ['create_invoice_draft',{...base,description:'Service',quantity:1,unitPrice:subtotal,tax,kind:'service',dueDate:args.date}],
+   ['create_voucher',{...base,description:'Service',subtotal,tax,taxLines:[{country:'CA',code:'Tax',amount:tax,taxable:subtotal,ratePpm:120000}]}],
+   ['record_payment',{...base,source:'invoice',sourceId:'INV1',method:'cash'}]
+  ]){
+   const name='icevent_private_'+op;
+   assert.ok(tools.includes(name));
+   assert.ok(!(await client.callTool({name,arguments:input})).isError);
+  }
+  assert.deepEqual(operations,['create_finance_receipt','create_invoice_draft','create_voucher','record_payment']);
  }finally{await client.close();await server.close()}
 });

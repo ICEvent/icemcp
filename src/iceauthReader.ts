@@ -1,4 +1,4 @@
-import {componentArguments,componentWrites,contactPermission,notePermission} from "./componentWrites.js";
+import {componentArguments,componentWrites,assetPermission,schedulePermission,contactPermission,notePermission} from "./componentWrites.js";
 import {financeArguments,financePermission,financeTools} from "./financeWrites.js";
 import {receiptArguments,receiptPermission,receiptTool} from "./receipt.js";
 import {taskArguments} from "./taskTools.js";
@@ -36,7 +36,9 @@ export function iceauthReader({businessApproval,issuer,key,token,resources,allow
   const comments=allowCommentWrite&&(commentCalendar==="selected"||commentCalendar===id);
   const managedFinance=approvals.some(a=>a.permission===financePermission);
   const inCalendar=taskCalendar==="selected"||taskCalendar===id;
-  return {...status,canManageNotes:inCalendar&&approvals.some(a=>a.permission===notePermission)&&status.calendar.noteManagement==="allowed",
+  return {...status,canManageAssets:inCalendar&&approvals.some(a=>a.permission===assetPermission)&&status.calendar.assetManagement==="allowed",
+   canManageSchedules:inCalendar&&approvals.some(a=>a.permission===schedulePermission)&&status.calendar.scheduleManagement==="allowed",
+   canManageNotes:inCalendar&&approvals.some(a=>a.permission===notePermission)&&status.calendar.noteManagement==="allowed",
    canManageContacts:inCalendar&&approvals.some(a=>a.permission===contactPermission)&&status.calendar.contactManagement==="allowed",
    canManageFinance:managedFinance&&(taskCalendar==="selected"||taskCalendar===id)&&status.calendar.financeManagement==="allowed",
    canCreateExpense:(managedFinance||approvals.some(a=>a.permission===receiptPermission))&&

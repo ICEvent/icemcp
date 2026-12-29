@@ -27,7 +27,7 @@ export function taskArguments(name:string,args:unknown){
  if("status" in command){
   if(command.assigned){
    if(command.status==="done"){
-    if(command.expectedStatus==="done"||!command.completionNote||Buffer.byteLength(command.completionNote)>2000)throw Error("Completion note required");
+    if(command.expectedStatus!=="progress"||!command.completionNote||Buffer.byteLength(command.completionNote)>2000)throw Error("Completion requires in-progress status and a completion note");
    }else if(command.status!=="progress"||command.expectedStatus!=="new"||command.completionNote!==undefined)throw Error("Invalid transition");
   }else if(command.completionNote!==undefined)throw Error("Unexpected note");
  }

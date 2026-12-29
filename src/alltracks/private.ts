@@ -73,3 +73,18 @@ export function privateAllTracks(config:Config) {
       }),"post-only");
   };
 }
+
+// Server-side only. Keep this credential out of browser and tool arguments.
+export function privateAllTracksGateway(config: Omit<Config,"read">, serviceKey:string, send:typeof fetch=fetch) {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(serviceKey)) throw Error("Invalid service key");
+  const endpoint=new URL("/alltracks/read",config.issuer).href;
+  return privateAllTracks({...config,read:async(token,input)=>{
+    const response=await send(endpoint,{
+      method:"POST", redirect:"error", cache:"no-store", signal:AbortSignal.timeout(15000),
+      headers:{authorization:"Bearer "+token,"content-type":"application/json","x-alltracks-service":serviceKey},
+      body:JSON.stringify(input),
+    });
+    if(response.status!==200) throw Error("Track unavailable");
+    return response.json();
+  }});
+}

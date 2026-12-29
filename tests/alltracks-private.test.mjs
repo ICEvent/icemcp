@@ -62,3 +62,25 @@ test('mismatched owner or returned ID never discloses a track',async t=>{
   assert.ok(r.result.isError);assert.doesNotMatch(JSON.stringify(r),/walk|SECRET/);
  }
 });
+
+test('gateway pins issuer, refuses redirects and keeps service credentials server-side',async t=>{
+ const {privateAllTracksGateway}=await import('../dist/alltracks/private.js');
+ const secret='s'.repeat(43),token=await sign({});
+ let captured;
+ const app=privateAllTracksGateway(policy,secret,async(url,options)=>{
+  captured={url,options};
+  return Response.json({detail:secret},{status:403});
+ });
+ const server=createServer(app);
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+ const res=await fetch('http://127.0.0.1:'+server.address().port+'/mcp/private',{
+  method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json, text/event-stream'},
+  body:JSON.stringify({id:1,jsonrpc:'2.0',method:'tools/call',params:{name:'alltracks_my_tracks',arguments:{}}})});
+ const body=await res.text();
+ assert.equal(JSON.parse(body).result.isError,true);
+ assert.ok(!body.includes(secret)&&!body.includes(token));
+ assert.equal(captured.url,policy.issuer+'/alltracks/read');
+ assert.equal(captured.options.redirect,'error');
+ assert.equal(captured.options.headers['x-alltracks-service'],secret);
+ assert.equal(captured.options.headers.authorization,'Bearer '+token);
+});

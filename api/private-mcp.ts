@@ -2,7 +2,8 @@ import {lookupBusiness,approvalsOf} from "../src/businessAccess.js";
 import { iceauthReader } from "../src/iceauthReader.js";
 import { signedWorkflow } from "../src/tourWorkflow.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createLocalJWKSet, jwtVerify } from "jose";
+import { verifyBearer } from "../src/core/oauth.js";
+import { createLocalJWKSet } from "jose";
 import { Ed25519KeyIdentity } from "@icp-sdk/core/identity";
 import { signedReader } from "../src/private.js";
 import { handleMcp } from "./mcp.js";
@@ -80,15 +81,9 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         '", scope="' + (manage ? 'icevent.bind' : code===401 && !req.headers.authorization ? initialScope : scope) + '"' + (code === 403 ? ', error="insufficient_scope"' : ''));
       stop(code);
     };
-    const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? "")?.[1];
-    if (!token) return deny(401);
-    let payload;
-    try {
-      ({payload} = await jwtVerify(token, cfg.verify, {issuer:cfg.issuer, audience:cfg.resource,
-        algorithms:["RS256","ES256"], requiredClaims:["exp","sub"], typ:"at+jwt"}));
-    } catch { return deny(401); }
-    if (typeof payload.scope !== "string" || !payload.scope.split(" ").includes(manage ? "icevent.bind" : scope) ||
-        typeof payload.sub !== "string" || !payload.sub || payload.cnf !== undefined) return deny(403);
+    const access = await verifyBearer(req.headers.authorization, cfg, manage ? "icevent.bind" : scope);
+    if (access.status !== 200) return deny(access.status);
+    const { token, payload } = access;
     let reader;
     try {
       if (cfg.remote) {

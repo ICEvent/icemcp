@@ -23,47 +23,14 @@ import { validateDraftTool, validateDraftRequest } from "./tourDraftTool.js";
 import { calendarDiscoveryTool } from "./iceauthReader.js";
 import { proposalTool } from "./tourWorkflow.js";
 import { previewTool, privateTools, type privateReader } from "./private.js";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
-import { Principal } from "@icp-sdk/core/principal";
+import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { createToolServer } from "./core/server.js";
+import { toText } from "./core/serialize.js";
+export { serialize, toText } from "./core/serialize.js";
 
 import { listPublicEvents, getPublicEvent, getRegistrationStatus } from "./canisters/icevent.js";
 import { createOneBlockActor } from "./canisters/oneblock.js";
 import { createDefundsActor } from "./canisters/defunds.js";
-
-// Helper: serialize IC values (BigInt, Principal, Uint8Array, Optional) to plain JS
-export function serialize(value: unknown): unknown {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (value instanceof Principal) {
-    return value.toText();
-  }
-  if (value instanceof Uint8Array || Buffer.isBuffer(value)) {
-    return Array.from(value as Uint8Array);
-  }
-  if (Array.isArray(value)) {
-    return value.map(serialize);
-  }
-  if (typeof value === "object") {
-    const result: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      result[k] = serialize(v);
-    }
-    return result;
-  }
-  return value;
-}
-
-export function toText(value: unknown): string {
-  return JSON.stringify(serialize(value), null, 2);
-}
 
 const remoteOnlyReads = new Set([...assignedTodoOperations.map(op=>"icevent_private_"+op),...tourV2Operations.map(op=>"icevent_private_"+op),...extraFinanceDefinitions.map(t=>"icevent_private_"+t[0]),"icevent_private_"+tourContextOperation,"icevent_private_"+tourAuditOperation,"icevent_private_"+tourChangeOperation,"icevent_private_"+tourTransactionOperation]);
 const publicTools = new Set(["icevent_list_public_events", "icevent_get_public_event", "icevent_get_registration_status"]);
@@ -112,21 +79,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   const compatibilityTools=componentTools.filter(t=>!privateTools.some(p=>p.name===t.name));
   const statusReader=remoteReadOnly&&reader&&"authorizationStatus" in reader&&typeof reader.authorizationStatus==="function"?reader.authorizationStatus:undefined;
   const remoteTools = new Set([...writableComponents.map(t=>t.name),...receiptTools.map(t=>t.name),...(statusReader?[statusTool.name]:[]),...compatibilityTools.map(t=>t.name),...availableCommentTools.map(t=>t.name),...(discoverTask?taskTools.map(t=>t.name):[]),...(discoverSubTodo?[privateSubTodoTool.name]:[]),...(discoverTodoWrite?[assignedTodoProgressTool.name]:[]),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,operatorDailyReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
-  const server = new Server(
-    {
-      name: "icemcp",
-      version: "1.0.0",
-    },
-    {
-      capabilities: {
-        tools: {},
-      },
-    }
-  );
-
-  // ─── Tool definitions ──────────────────────────────────────────────────────
-
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  return createToolServer({ name: "icemcp", version: "1.0.0" }, async () => ({
     tools: [
       ...(remoteReadOnly && !publicOnly ? [...writableComponents,...receiptTools,...(statusReader?[statusTool]:[]),...compatibilityTools,...commentTools,...(discoverTask?(businessPermissions.includes("icevent.todo.manage")?taskTools.map(withConsent):taskTools):[]),...(discoverSubTodo?[taskWrite?managedChild:privateSubTodoTool]:[]),...(discoverTodoWrite?[assignedTodoProgressTool]:[]),calendarDiscoveryTool,followupReviewTool,operatorDailyReviewTool,recordAuditTool,compareDraftTool,eventDetailTool,...(discoverEventWrite?(businessPermissions.includes("icevent.event.write")?eventWriteTools.map(withConsent):eventWriteTools):[])] : []),
       ...(reader && !publicOnly ? [...privateTools, validateDraftTool, previewTool, ...("propose" in reader ? [proposalTool] : [])] : []),
@@ -346,11 +299,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
         inputSchema: { type: "object", properties: {} },
       },
     ].filter(tool => (!publicOnly || publicTools.has(tool.name)) && (!remoteReadOnly || remoteTools.has(tool.name)) && (remoteReadOnly || !remoteOnlyReads.has(tool.name))),
-  }));
-
-  // ─── Tool call handler ─────────────────────────────────────────────────────
-
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  }), async (request) => {
     const { name, arguments: args } = request.params;
     if ((!remoteReadOnly && remoteOnlyReads.has(name)) || (!remoteReadOnly && compatibilityTools.some(t=>t.name===name)) || (publicOnly && !publicTools.has(name)) || (remoteReadOnly && !remoteTools.has(name)) || (!remoteReadOnly && name===calendarDiscoveryTool.name)) {
       return { content: [{ type: "text", text: "Tool not available" }], isError: true };
@@ -639,5 +588,4 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
     }
   });
 
-  return server;
 }

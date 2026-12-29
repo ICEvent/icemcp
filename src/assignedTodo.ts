@@ -16,6 +16,13 @@ export const assignedTodoDefinitions=[
  ["my_assigned_todo","Read one Todo assigned to the authenticated identity in the authorized Calendar, including revision for an explicit status change. No assignee override.","todoId",""]
 ];
 function scope(calendar:string,subject:unknown){if(!positive.test(calendar)||typeof subject!=="string"||!subject||subject==="2vxsx-fae")fail();}
+// Keep native values intact for the cross-service revision hash.
+function isoTime(value:bigint, divisor:bigint):string|null {
+ if(value<=0n)return null;
+ const ms=value/divisor;
+ if(ms>8640000000000000n)return null;
+ return new Date(Number(ms)).toISOString();
+}
 export function projectAssignedTodo(row:any,calendar:string,subject:string){
  scope(calendar,subject);
  if(!row||typeof row.id!=="bigint"||!nat.test(String(row.id))||row.calendar!==BigInt(calendar)||row.assignee!==subject||
@@ -25,6 +32,8 @@ export function projectAssignedTodo(row:any,calendar:string,subject:string){
  const projection={id:String(row.id),calendar,assignee:subject,title:row.todo,description:row.description,dueAt:String(row.duedate),completedAt:String(row.donetime),status,kind,
   parent:String(row.parent),isPublic:row.ispublic,priority:tag(row.priority,["low","medium","high"])};
  return {...projection,revision:hash([projection.id,calendar,subject,projection.title,projection.description,projection.dueAt,projection.completedAt,status,kind]),
+  dueAtIso:isoTime(row.duedate*1000n,1n),
+  completedAtIso:status==="done"?isoTime(row.donetime,1000000n):null,
   ordinaryProgressCandidate:["task","issue"].includes(kind)&&status!=="done",readOnly:true};
 }
 export async function readAssignedTodo(core:Actor,operation:string,calendar:string,subject:string|undefined,input:Record<string,string>){

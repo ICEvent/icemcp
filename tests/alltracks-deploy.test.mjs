@@ -29,8 +29,8 @@ test('Vercel entry normalizes the exact function rewrite and keeps unrelated rou
  const seen=[];
  const stub=()=>({configuredHandler:()=>async req=>{seen.push(req.url)}});
  new Function('exports','require',outputText)(exports,stub);
- for(const url of ['/api/alltracks','/mcp/public','/mcp/private','/api/alltracks/extra']){
+ for(const url of ['/api/alltracks','/mcp/public','/mcp/public?version=2','https://example.org/api/alltracks?x=1','/mcp/private','/api/alltracks/extra']){
    await exports.default({url},{});
  }
- assert.deepEqual(seen,['/mcp/public','/mcp/public','/mcp/private','/api/alltracks/extra']);
+ assert.deepEqual(seen,['/mcp/public','/mcp/public','/mcp/public','/mcp/public','/mcp/private','/api/alltracks/extra']);
 });

@@ -2,6 +2,8 @@
 
 Source contract: ICEvent/alltracks at 836973adee587919fb2d24b5a0184ee2e0784d16, src/backend/main.mo and types.mo.
 
+The current production frontend (bytesun/alltracks 86c1b6a, src/api/alltracks/index.js) specifies ALLTRACKS_CANISTER_ID=r6cnt-kyaaa-aaaal-aab3a-cai. Its adjacent backend.did matches the selected Trail fields and both query signatures. This is a configuration cross-check only. No live canister was contacted.
+
 Build with npm run build. Configure ALLTRACKS_CANISTER_ID with the verified AllTracks backend principal. Start the standalone stdio adapter with node dist/alltracks/stdio.js. For a separate server-to-server HTTP deployment, import configuredHandler from dist/alltracks/http.js and mount configuredHandler() on a dedicated Node host. POST /mcp/public accepts MCP requests. Browser Origin requests are rejected. No ICEvent route or ICEAuth client is registered.
 
 - alltracks_search_trails accepts a case-sensitive term, a zero-based page and pageSize (1–25, default 10).

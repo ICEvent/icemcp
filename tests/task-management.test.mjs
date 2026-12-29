@@ -37,7 +37,7 @@ test('remote MCP validates and dispatches all three operations',async t=>{
  assert.equal(calls.length,0);
  const {subs,...fields}=args;
  const expected={id:'1',expectedTitle:args.title,expectedStatus:'new',calendar:'682',requestId:randomUUID(),confirmed:true};
- const commands=[args,{...fields,...expected},{...expected,requestId:randomUUID(),status:'done'}];
+ const commands=[args,{...fields,...expected,expectedRevision:"a".repeat(64)},{...expected,requestId:randomUUID(),status:'done'}];
  for(const [i,tool] of taskTools.entries()){
   assert.ok(names.includes(tool.name));
   const result=await client.callTool({name:tool.name,arguments:commands[i]});

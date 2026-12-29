@@ -6,7 +6,7 @@ const defs=[
 ["calendar_members","Read authorized Calendar members",[],[]],
 ["calendar_role","Read caller Calendar role",[],[]],
 ["calendar_todos","List Calendar todos by status",["status"],["type","page"]],
-["get_todo","Read Calendar todo by ID",["id"],[]],
+["get_todo","Read Calendar todo by ID including the revision required for editing",["id"],[]],
 ["sub_events","Read visible children of Calendar event",["id"],[]],
 ["calendar_contacts","List Calendar contacts",[],["type","page"]],
 ["get_contact","Read Calendar contact by ID",["id"],[]],

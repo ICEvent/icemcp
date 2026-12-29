@@ -337,7 +337,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
       let command;
       try{command=name===receiptTool.name?receiptArguments(a):financeArguments(name,a)}catch{return {content:[{type:"text",text:"Check financial fields, date and totals in cents."}],isError:true}}
       try{return {content:[{type:"text",text:toText(await taskWriter(name,command))}]};}
-      catch{return {content:[{type:"text",text:"Financial write unavailable or unconfirmed. Check Ledger before retrying."}],isError:true};}
+      catch{return {content:[{type:"text",text:"Financial result unavailable or unconfirmed. Check finance_operation_status with the original requestId and verify the ledger. Never retry automatically."}],isError:true};}
     }
     if(taskTools.some(t=>t.name===name)){
       if(publicOnly||!remoteReadOnly||!discoverTask||!taskWriter)return {content:[{type:"text",text:"Tool not available"}],isError:true};

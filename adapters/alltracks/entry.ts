@@ -6,6 +6,8 @@ let handle: ReturnType<typeof configuredHandler> | undefined;
 
 export default async function handler(req: ParsedRequest, res: ServerResponse) {
   try {
+    // Vercel can pass the rewritten function path to the Node handler.
+    if (req.url === "/api/alltracks") req.url = "/mcp/public";
     handle ??= configuredHandler();
     await handle(req, res);
   } catch {

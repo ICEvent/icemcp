@@ -19,3 +19,18 @@ test('AllTracks deployment is isolated from ICEvent routes, business adapters an
   assert.deepEqual(config.rewrites,[{source:'/mcp/public',destination:'/api/alltracks'}]);
   assert.throws(stage);
 });
+
+test('Vercel entry normalizes the exact function rewrite and keeps unrelated routes closed',async t=>{
+ const {readFileSync}=await import('node:fs');
+ const {transpileModule,ModuleKind,ScriptTarget}=await import('typescript');
+ const source=readFileSync('adapters/alltracks/entry.ts','utf8');
+ const {outputText}=transpileModule(source,{compilerOptions:{module:ModuleKind.CommonJS,target:ScriptTarget.ES2022}});
+ const exports={};
+ const seen=[];
+ const stub=()=>({configuredHandler:()=>async req=>{seen.push(req.url)}});
+ new Function('exports','require',outputText)(exports,stub);
+ for(const url of ['/api/alltracks','/mcp/public','/mcp/private','/api/alltracks/extra']){
+   await exports.default({url},{});
+ }
+ assert.deepEqual(seen,['/mcp/public','/mcp/public','/mcp/private','/api/alltracks/extra']);
+});

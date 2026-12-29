@@ -32,6 +32,7 @@ function config() {
 type Binding = { sub: string; calendars: string[]; identity: string };
 export function privateHandler(factory = signedReader, metadata = false, manage = false) {
   return async (req: IncomingMessage, res: ServerResponse) => {
+    const deadline=Date.now()+55000;
     res.setHeader("Cache-Control", "private, no-store");
     const stop = (code: number) => { res.writeHead(code); res.end(); };
     let cfg;
@@ -100,7 +101,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         const subTodoEligible=subTodoEnabled&&payload.client_id===subTodoClient&&Array.isArray(resources)&&resources.length===1&&resources[0]==="calendar:"+subTodoCalendar;
         const method=(req as IncomingMessage & {body?:{method?:string}}).body?.method;
         const approval=payload.scope===scope&&(eligible||taskEligible||commentEligible)&&(method==="tools/list"||method==="tools/call")
-          ? await lookupBusiness(cfg.issuer,cfg.serviceKey!,token) : undefined;
+          ? await lookupBusiness(cfg.issuer,cfg.serviceKey!,token,fetch,true,deadline) : undefined;
         const allowCommentWrite=directCommentWrite||!!(commentEligible&&approvalsOf(approval).some(a=>a.permission==="icevent.todo.comment.write"));
         const discoverComment=commentEligible&&(payload.scope===scope||allowCommentWrite);
         const allowEventWrite=directEventWrite||!!(eligible&&approvalsOf(approval).some(a=>a.permission==="icevent.event.write"));
@@ -115,7 +116,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         const commentWriteChallenge=discoverComment?'Bearer resource_metadata="'+cfg.origin+metadataPath+'", scope="icevent.read icevent.todo.comment.write", error="insufficient_scope", error_description="Private Todo comment requires additional user consent"':undefined;
         const taskChallenge=discoverTask?'Bearer resource_metadata="'+cfg.origin+metadataPath+'", scope="icevent.read icevent.todo.manage", error="insufficient_scope", error_description="Private task management requires separate user consent"':undefined;
         const subTodoChallenge=discoverSubTodo?'Bearer resource_metadata="'+cfg.origin+metadataPath+'", scope="icevent.read icevent.todo.subtask.write", error="insufficient_scope", error_description="Sub-Todo creation requires separate user consent"':undefined;
-        reader = iceauthReader({businessApproval:approval,issuer:cfg.issuer,key:cfg.serviceKey!,token,resources,allowEventWrite,eventWriteCalendar:eligible?writeCalendar:undefined,eventWriteChallenge,allowTodoWrite,todoWriteCalendar:todoEligible?todoCalendar:undefined,todoWriteChallenge,commentCalendar:discoverComment?commentCalendar:undefined,allowCommentWrite,commentWriteChallenge,subTodoCalendar:discoverSubTodo?subTodoCalendar:undefined,allowSubTodoWrite,subTodoChallenge,taskCalendar:discoverTask?taskCalendar:undefined,allowTaskWrite,taskChallenge});
+        reader = iceauthReader({deadline,businessApproval:approval,issuer:cfg.issuer,key:cfg.serviceKey!,token,resources,allowEventWrite,eventWriteCalendar:eligible?writeCalendar:undefined,eventWriteChallenge,allowTodoWrite,todoWriteCalendar:todoEligible?todoCalendar:undefined,todoWriteChallenge,commentCalendar:discoverComment?commentCalendar:undefined,allowCommentWrite,commentWriteChallenge,subTodoCalendar:discoverSubTodo?subTodoCalendar:undefined,allowSubTodoWrite,subTodoChallenge,taskCalendar:discoverTask?taskCalendar:undefined,allowTaskWrite,taskChallenge});
       } else if (cfg.dynamic) {
         const subject = payload.sub;
         const resources = payload.resources;
@@ -165,7 +166,14 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
             !calendars.every(c => typeof c === "string" && /^[1-9][0-9]{0,19}$/.test(c))) return stop(503);
         reader = factory(calendars, Ed25519KeyIdentity.fromJSON(identity));
       }
-    } catch { return stop(503); }
+    } catch (error) {
+      if(error instanceof Error&&error.message==="AUTH_UNAVAILABLE"&&!res.headersSent){
+        res.writeHead(503,{"Content-Type":"application/json","Retry-After":"5"});
+        res.end(JSON.stringify({error:"AUTH_UNAVAILABLE"}));
+        return;
+      }
+      return stop(503);
+    }
     await handleMcp(req, res, false, reader);
   };
 }

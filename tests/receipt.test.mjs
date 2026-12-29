@@ -31,7 +31,7 @@ for(const permission of [receiptPermission,'icevent.todo.manage'])test('receipt 
   assert.equal(calls,authorized?1:0);
  }finally{await client.close();await server.close()}
 });
-test('finance exposes four tools with separate proof, preserving receipt name',async()=>{
+test('finance exposes writes and a receipt lookup with separate proof, preserving receipt name',async()=>{
  const operations=[];
  const reader=iceauthReader({issuer:'https://example.org',key:randomBytes(32).toString('base64url'),token:'test',resources:['calendar:42'],taskCalendar:'selected',
   businessApproval:{permission:'icevent.finance.manage',approvalId:'f'.repeat(43)},fetcher:async(url,opts)=>{
@@ -50,12 +50,13 @@ test('finance exposes four tools with separate proof, preserving receipt name',a
    ['create_receipt_expense',args],
    ['create_invoice_draft',{...base,description:'Service',quantity:1,unitPrice:subtotal,tax,kind:'service',dueDate:args.date}],
    ['create_voucher',{...base,description:'Service',subtotal,tax,taxLines:[{country:'CA',code:'Tax',amount:tax,taxable:subtotal,ratePpm:120000}]}],
-   ['record_payment',{...base,source:'invoice',sourceId:'INV1',method:'cash'}]
+   ['record_payment',{...base,source:'invoice',sourceId:'INV1',method:'cash'}],
+   ['finance_operation_status',{calendar:'42',requestId:args.requestId}]
   ]){
    const name='icevent_private_'+op;
    assert.ok(tools.includes(name));
    assert.ok(!(await client.callTool({name,arguments:input})).isError);
   }
-  assert.deepEqual(operations,['create_finance_receipt','create_invoice_draft','create_voucher','record_payment']);
+  assert.deepEqual(operations,['create_finance_receipt','create_invoice_draft','create_voucher','record_payment','finance_operation_status']);
  }finally{await client.close();await server.close()}
 });

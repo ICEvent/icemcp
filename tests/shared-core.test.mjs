@@ -37,3 +37,18 @@ test('legacy IC serialization exports retain values and own keys',()=>{
   assert.deepEqual(serialize(value),value);
   assert.deepEqual(JSON.parse(toText([1n,Principal.anonymous(),new Uint8Array([2]),undefined])),['1','2vxsx-fae',[2],null]);
 });
+
+test('bearer policy separates authentication from scope denial across applications',async()=>{
+  const {generateKeyPair,exportJWK,SignJWT,createLocalJWKSet}=await import('jose');
+  const {verifyBearer}=await import('../dist/core/oauth.js');
+  const {privateKey,publicKey}=await generateKeyPair('ES256');
+  const policy={issuer:'https://issuer.example',resource:'https://one.example/mcp',
+    verify:createLocalJWKSet({keys:[await exportJWK(publicKey)]})};
+  const token=await new SignJWT({scope:'one.read'}).setProtectedHeader({alg:'ES256',typ:'at+jwt'})
+    .setSubject('user').setIssuer(policy.issuer).setAudience(policy.resource).setExpirationTime('5m').sign(privateKey);
+  const bearer='Bearer '+token;
+  assert.equal((await verifyBearer(bearer,policy,'one.read')).status,200);
+  assert.equal((await verifyBearer(undefined,policy,'one.read')).status,401);
+  assert.equal((await verifyBearer(bearer,{...policy,resource:'https://two.example/mcp'},'one.read')).status,401);
+  assert.equal((await verifyBearer(bearer,policy,'two.read')).status,403);
+});

@@ -18,13 +18,13 @@ async function open(t, api) {
 test('only public trail queries are registered and dispatched',async t=>{
   const c=await open(t,{});
   const {tools}=await c.listTools();
-  assert.deepEqual(tools.map(x=>x.name),['alltracks_search_trails','alltracks_get_trail']);
+  assert.deepEqual(tools.map(x=>x.name),['alltracks_search_trails','alltracks_filter_trails','alltracks_get_trail']);
   assert.ok(tools.every(x=>x.annotations.readOnlyHint));
   for(const name of ['alltracks_get_track','icevent_private_get_todo','alltracks_create_trail']){
     assert.equal((await c.callTool({name,arguments:{}})).isError,true);
   }
   const service=trailIDL({IDL});
-  assert.deepEqual(service._fields.map(([k])=>k).sort(),['getTrail','searchTrails']);
+  assert.deepEqual(service._fields.map(([k])=>k).sort(),['getTrail','getTrails','searchTrails']);
 });
 
 test('search uses zero-based Nat pagination and omits private fields',async t=>{
@@ -81,5 +81,17 @@ test('independent HTTP handler exposes only the AllTracks public MCP route',asyn
   const res=await fetch(url+'/mcp/public',{method:'POST',
     headers:{'content-type':'application/json',accept:'application/json, text/event-stream'},
     body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})});
-  assert.deepEqual((await res.json()).result.tools.map(t=>t.name),['alltracks_search_trails','alltracks_get_trail']);
+  assert.deepEqual((await res.json()).result.tools.map(t=>t.name),['alltracks_search_trails','alltracks_filter_trails','alltracks_get_trail']);
+});
+
+test('filter maps categories to Candid variants without mixing difficulty and route type',async t=>{
+  const calls=[];
+  const c=await open(t,{getTrails:async(...args)=>{calls.push(args);return [row]}});
+  const run=(by,value)=>c.callTool({name:'alltracks_filter_trails',arguments:{by,value,page:2,pageSize:3}});
+  const r=await run('type','loop');
+  assert.equal(JSON.parse(r.content[0].text).trails[0].type,'loop');
+  await run('difficulty','moderate');
+  assert.equal((await run('type','easy')).isError,true);
+  assert.equal((await run('difficulty','loop')).isError,true);
+  assert.deepEqual(calls,[[{ttype:{tloop:null}},2n,3n],[{difficulty:{moderate:null}},2n,3n]]);
 });

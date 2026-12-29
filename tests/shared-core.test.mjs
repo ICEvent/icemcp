@@ -52,3 +52,66 @@ test('bearer policy separates authentication from scope denial across applicatio
   assert.equal((await verifyBearer(bearer,{...policy,resource:'https://two.example/mcp'},'one.read')).status,401);
   assert.equal((await verifyBearer(bearer,policy,'two.read')).status,403);
 });
+
+test('post-only transport rejects unsupported methods before allocating a server',async t=>{
+  const {createServer}=await import('node:http');
+  const {once}=await import('node:events');
+  const {serveStateless}=await import('../dist/core/index.js');
+  let created=0;
+  const http=createServer((req,res)=>{
+    req.body={jsonrpc:'2.0',id:1,method:'tools/list',params:{}};
+    return serveStateless(req,res,()=>{
+      const name='instance'+(++created);
+      return createToolServer({name,version:'1'},
+        async()=>({tools:[{name,inputSchema:{type:'object'}}]}),
+        async()=>({content:[]}));
+    },'post-only');
+  });
+  http.listen(0,'127.0.0.1');
+  await once(http,'listening');
+  t.after(()=>http.close());
+  const url='http://127.0.0.1:'+http.address().port;
+  for(const method of ['GET','DELETE']){
+    const res=await fetch(url,{method});
+    assert.equal(res.status,405);
+    assert.equal(res.headers.get('allow'),'POST');
+    await res.text();
+  }
+  assert.equal(created,0);
+  const names=await Promise.all([1,2].map(async()=>{
+    const res=await fetch(url,{method:'POST',headers:{
+      'content-type':'application/json',accept:'application/json, text/event-stream'
+    }});
+    assert.equal(res.status,200);
+    assert.equal(res.headers.get('mcp-session-id'),null);
+    return (await res.json()).result.tools[0].name;
+  }));
+  assert.deepEqual(names.sort(),['instance1','instance2']);
+});
+
+test('failed server initialization closes the instance once',async()=>{
+  const {EventEmitter}=await import('node:events');
+  const {serveStateless}=await import('../dist/core/index.js');
+  const res=new EventEmitter();
+  let closed=0;
+  await assert.rejects(serveStateless({method:'POST'},res,()=>({
+    async connect(){throw Error('connect failed')},
+    async close(){closed++}
+  }),'post-only'),/connect failed/);
+  res.emit('close');
+  assert.equal(closed,1);
+});
+
+test('bearer policy rejects wrong issuer, expired tokens and unsupported proof binding',async()=>{
+  const {generateKeyPair,exportJWK,SignJWT,createLocalJWKSet}=await import('jose');
+  const {verifyBearer}=await import('../dist/core/index.js');
+  const {privateKey,publicKey}=await generateKeyPair('ES256');
+  const policy={issuer:'https://issuer.example',resource:'https://example.org/mcp',
+    verify:createLocalJWKSet({keys:[await exportJWK(publicKey)]})};
+  for(const [override,status] of [[{iss:'https://other.example'},401],[{exp:1},401],[{cnf:{}},403],[{scope:'app.read.extra'},403]]){
+    const token=await new SignJWT({iss:policy.issuer,aud:policy.resource,sub:'user',
+      exp:Math.floor(Date.now()/1000)+60,scope:'app.read',...override})
+      .setProtectedHeader({alg:'ES256',typ:'at+jwt'}).sign(privateKey);
+    assert.equal((await verifyBearer('Bearer '+token,policy,'app.read')).status,status);
+  }
+});

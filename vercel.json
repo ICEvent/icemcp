@@ -14,6 +14,10 @@
       "destination": "/api/private-metadata"
     },
     {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "/api/private-metadata"
+    },
+    {
       "source": "/mcp/public",
       "destination": "/api/public-mcp"
     },
@@ -31,7 +35,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/component-read-tools": false,
-      "feat/mcp-oauth-interoperability": false
+      "feat/mcp-oauth-interoperability": false,
+      "fix/grok-connector-discovery": false
     }
   }
 }

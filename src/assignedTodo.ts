@@ -13,7 +13,7 @@ type Actor=Record<string,(...args:any[])=>Promise<any>>;
 export const assignedTodoOperations=["my_assigned_todos","my_assigned_todo"] as const;
 export const assignedTodoDefinitions=[
  ["my_assigned_todos","Read only Todos assigned to the authenticated delegated identity in an authorized Calendar; status 0=new,1=progress,2=done. Optional zero-based native page; follow nextPage even when filtered items is empty. No assignee override.","status","page"],
- ["my_assigned_todo","Read one Todo assigned to the authenticated identity in the authorized Calendar, including revision for an explicit status change. No assignee override.","todoId",""]
+ ["my_assigned_todo","Read one Todo assigned to the authenticated identity in the authorized Calendar, including revision for an explicit status change. Show displayDescription and ISO dates when available. No assignee override.","todoId",""]
 ];
 function scope(calendar:string,subject:unknown){if(!positive.test(calendar)||typeof subject!=="string"||!subject||subject==="2vxsx-fae")fail();}
 // Keep native values intact for the cross-service revision hash.
@@ -22,6 +22,35 @@ function isoTime(value:bigint, divisor:bigint):string|null {
  const ms=value/divisor;
  if(ms>8640000000000000n)return null;
  return new Date(Number(ms)).toISOString();
+}
+// Only render the header emitted by the old native writer. Keep user text
+// and raw fields intact for edits and compare-and-set.
+export function displayProgress(text:string){
+ return text.replace(/^(\[Assignee progress \| [a-z0-9-]{1,80} \| )\+(\d{1,3}(?:_\d{3}){6})(?= \| (?:completed|in progress)\]\r?$)/gm,
+  (all,prefix,digits)=>{const iso=isoTime(BigInt(digits.replaceAll("_","")),1000000n);return iso?prefix+iso:all});
+}
+
+export function presentTodoRead(name:string,value:unknown):unknown{
+ if(!/^icevent_private_(my_assigned_todos?|get_todo|calendar_todos|todos?|sub_todos)$/.test(name))return value;
+ function render(item:unknown):unknown{
+  if(!item||typeof item!=="object"||Array.isArray(item))return item;
+  const row=item as Record<string,unknown>, result={...row};
+  const due=row.dueAt??row.duedate, done=row.completedAt??row.donetime;
+  if(typeof due==="string"&&/^\d{1,12}$/.test(due))result.dueAtIso=isoTime(BigInt(due)*1000n,1n);
+  if(typeof done==="string"&&/^-?\d{1,21}$/.test(done)){
+   const finished=row.status==="done"||(row.status&&typeof row.status==="object"&&Object.hasOwn(row.status,"done"));
+   result.completedAtIso=finished?isoTime(BigInt(done),1000000n):null;
+  }
+  if(typeof row.description==="string"){
+   const visible=displayProgress(row.description);
+   if(visible!==row.description)result.displayDescription=visible;
+  }
+  if(typeof row.descriptionPreview==="string")result.descriptionPreview=displayProgress(row.descriptionPreview);
+  return result;
+ }
+ if(Array.isArray(value))return value.map(render);
+ if(value&&typeof value==="object"&&"items" in value&&Array.isArray(value.items))return {...value,items:value.items.map(render)};
+ return render(value);
 }
 export function projectAssignedTodo(row:any,calendar:string,subject:string){
  scope(calendar,subject);

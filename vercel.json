@@ -30,7 +30,8 @@
   },
   "git": {
     "deploymentEnabled": {
-      "feat/component-read-tools": false
+      "feat/component-read-tools": false,
+      "feat/mcp-oauth-interoperability": false
     }
   }
 }

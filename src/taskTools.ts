@@ -33,3 +33,34 @@ export function taskArguments(name:string,args:unknown){
  }
  return command;
 }
+
+const deadlineInput=z.strictObject({
+ ...base,id,expectedRevision:z.string().regex(/^[a-f0-9]{64}$/),dueDate:fields.dueDate
+});
+export const deadlineTool={
+ ...taskTools.find(tool=>tool.name===prefix+"update_todo")!,
+ name:prefix+"set_todo_due_date",
+ description:"Change only the deadline on your private unassigned open task. Read get_todo first and copy revision to expectedRevision. Only after explicit user approval. Use Unix seconds (0 clears) and a fresh lowercase UUID v4. Never retry uncertain writes. Read back with get_todo.",
+ inputSchema:{...z.toJSONSchema(deadlineInput,{target:"draft-7"}),type:"object" as const}
+};
+export function parseDeadline(args:unknown){
+ const input=deadlineInput.parse(args);
+ if(BigInt(input.dueDate)>253402300799n)throw Error("Invalid deadline");
+ return input;
+}
+const openTask=z.object({
+ calendar:id,id,revision:deadlineInput.shape.expectedRevision,todo:title,
+ description:fields.description,priority:z.union([
+  z.strictObject({low:z.null()}),z.strictObject({medium:z.null()}),z.strictObject({high:z.null()})
+ ]),status:z.union([z.strictObject({new:z.null()}),z.strictObject({progress:z.null()})]),
+ ispublic:z.literal(false),assignee:z.literal(""),ttype:z.strictObject({task:z.null()})
+});
+export function deadlineUpdate(input:ReturnType<typeof parseDeadline>,value:unknown){
+ const row=openTask.parse(value);
+ if(row.calendar!==input.calendar||row.id!==input.id||row.revision!==input.expectedRevision)
+  throw Error("Conflict");
+ return taskArguments(prefix+"update_todo",{
+  ...input,title:row.todo,expectedTitle:row.todo,description:row.description,
+  priority:Object.keys(row.priority)[0],expectedStatus:Object.keys(row.status)[0]
+ });
+}

@@ -151,3 +151,53 @@ test('explicit assignee status on a selected calendar, no implicit completion',a
  assert.equal(calls[0][1].input.assigned,true);
  assert.equal(calls[0][1].calendar,'42');
 });
+
+const deadline='icevent_private_set_todo_due_date';
+const revision='b'.repeat(64);
+const due={calendar:'682',id:'2595',expectedRevision:revision,dueDate:'1798761600',confirmed:true,requestId:randomUUID()};
+const current={calendar:'682',id:'2595',revision,todo:'HQ',description:'keep me',priority:{high:null},status:{progress:null},ispublic:false,assignee:'',ttype:{task:null}};
+test('deadline tool preserves fields and uses approved revision for the authorized write',async t=>{
+ const requests=[];
+ const {client,names}=await connect(t,{taskCalendar:'selected',allowTaskWrite:true,fetcher:async(url,init)=>{
+  const body=JSON.parse(init.body);
+  requests.push(body);
+  return Response.json({result:body.operation==='get_todo'?current:{status:'saved'}});
+ }});
+ assert.ok(names.includes(deadline));
+ const res=await client.callTool({name:deadline,arguments:due});
+ assert.match(res.content[0].text,/saved/);
+ const {calendar,...input}=due;
+ assert.deepEqual(requests,[{calendar,operation:'get_todo',input:{id:due.id}},
+  {calendar,operation:'update_todo',input:{...input,title:'HQ',expectedTitle:'HQ',expectedStatus:'progress',description:'keep me',priority:'high'}}]);
+});
+test('missing revision gives a no-write diagnostic. Deadline requires consent and an exact task',async t=>{
+ const blocked=await connect(t,{taskCalendar:'682',taskChallenge:'Bearer scope="icevent.todo.manage"'});
+ assert.ok((await blocked.client.callTool({name:deadline,arguments:due})).isError);
+ assert.equal(blocked.calls.length,0);
+ const {client,calls}=await connect(t,{taskCalendar:'682',allowTaskWrite:true});
+ const {subs,...legacy}=args;
+ const result=await client.callTool({name:'icevent_private_update_todo',arguments:{...legacy,id:'1',expectedStatus:'new',expectedTitle:args.title}});
+ assert.match(result.content[0].text,/expectedRevision/);
+ for(const patch of [{calendar:'42'},{confirmed:false},{title:'overwrite'},{dueDate:'1798761600000'},{expectedRevision:'invalid'}])
+  assert.ok((await client.callTool({name:deadline,arguments:{...due,...patch}})).isError);
+ assert.equal(calls.length,0);
+ let writes=0,row;
+ const other=await connect(t,{taskCalendar:'selected',allowTaskWrite:true,fetcher:async(url)=>{
+  if(url.endsWith('/task-write'))writes++;
+  return Response.json({result:row});
+ }});
+ for(const patch of [{revision:'c'.repeat(64)},{calendar:'42'},{id:'1'},{status:{done:null}},{assignee:'someone'},{ispublic:true},{ttype:{issue:null}},{description:null}]){
+  row={...current,...patch};
+  assert.ok((await other.client.callTool({name:deadline,arguments:due})).isError);
+ }
+ assert.equal(writes,0);
+});
+test('deadline transport failure does not replay the write',async t=>{
+ let writes=0;
+ const {client}=await connect(t,{taskCalendar:'selected',allowTaskWrite:true,fetcher:async(url)=>{
+  if(url.endsWith('/task-write')){writes++;throw new DOMException('timeout','TimeoutError')}
+  return Response.json({result:current});
+ }});
+ assert.ok((await client.callTool({name:deadline,arguments:{...due,dueDate:'0'}})).isError);
+ assert.equal(writes,1);
+});

@@ -8,6 +8,7 @@ export const statusResult=z.strictObject({
  independentPermissions:z.array(z.enum(businessPermissions)).max(8).optional(),
  independentPermission:z.enum(businessPermissions).nullable(),
  accessExpiresAt:z.iso.datetime(),reauthorizeBy:z.iso.datetime(),refreshIssued:z.boolean(),renewalWindowOpen:z.boolean(),
+ refreshStrategy:z.enum(["rotation","persistent"]).optional(),
  calendarIds:z.array(calendar).max(100),readVersion:z.number().int(),
  calendar:z.strictObject({id:calendar,assignedProgress:eligibility.optional(),subtaskCreation:eligibility.optional(),role:z.enum(["viewer","editor","admin"]).nullable(),
   read:z.boolean(),taskVersion:z.number().int().optional(),assetManagement:eligibility.optional(),scheduleManagement:eligibility.optional(),noteManagement:eligibility.optional(),contactManagement:eligibility.optional(),financeManagement:eligibility.optional(),expenseCreation:eligibility.optional(),commentManagement:eligibility.optional(),todoManagement:eligibility,eventManagement:eligibility}).optional()

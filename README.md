@@ -451,3 +451,70 @@ before Core mutation; Core has no atomic compare-and-swap in this interface,
 so concurrent changes between read and write remain possible. Deletion checks visible sub-events, not all possible related records. Require explicit
 user confirmation before deletion. Check the verification result before calling
 a mutation successful. No secret or real event is included in tests.
+
+## Gemini/Grok private OAuth compatibility (staged)
+
+Use the existing private Streamable HTTP endpoint:
+
+```text
+https://icemcp-private.vercel.app/mcp/private
+```
+
+The authorization server is discovered from
+`/.well-known/oauth-protected-resource/mcp/private`. Configure the same canonical resource
+in ICEAuth, use authorization code + PKCE S256, and request `icevent.read`.
+No API key or bearer secret should be placed in a chat prompt.
+
+Gemini CLI example (requires a matching pre-registered public ICEAuth client and fixed callback):
+
+```json
+{
+  "mcpServers": {
+    "icevent": {
+      "httpUrl": "https://icemcp-private.vercel.app/mcp/private",
+      "oauth": {
+        "enabled": true,
+        "clientId": "icevent-gemini-cli",
+        "scopes": ["icevent.read"],
+        "redirectUri": "http://127.0.0.1:8765/oauth/callback"
+      }
+    }
+  }
+}
+```
+
+Run `/mcp auth icevent` and `/mcp list`. Gemini Apps uses Connected Apps with the same
+endpoint and the exact app-specific registered client ID/secret. Google account/region
+eligibility is separate from MCP compatibility.
+
+Grok Chat: visit https://grok.com/connectors and select Custom. Verify the actual
+provider callback before registering it in ICEAuth. Do not assume Grok Chat and
+Grok Build use the same callback. Grok Build static registration example:
+
+```json
+{
+  "mcpServers": {
+    "icevent": {
+      "url": "https://icemcp-private.vercel.app/mcp/private",
+      "auth": {
+        "CLIENT_ID": "icevent-grok-build",
+        "scopes": ["icevent.read"]
+      }
+    }
+  }
+}
+```
+
+Gemini/Grok and DCR-prefixed clients cannot receive write tools even if accidentally
+selected in a write rollout flag. For other explicit read-only IDs (including CIMD URLs),
+set comma-separated `ICEVENT_MCP_READ_ONLY_CLIENT_IDS` in parallel with ICEAuth.
+ICEAuth is the authoritative scope/Calendar ACL boundary. Existing static ChatGPT write
+configuration is preserved. Set `ICEVENT_MCP_READ_ONLY_CHALLENGE=true` for a read-only
+initial OAuth challenge if desired; the default preserves the existing ChatGPT discovery
+choices. ICEAuth narrows shared choices for registered read-only clients.
+
+Local regression uses real HTTP MCP initialize/list/call and signed mock tokens, plus
+the existing SDK tests. It cannot prove account-specific native client behavior.
+After separately approved deployment, test actual platform connection, only the
+selected test Calendar, denied cross-Calendar access, renew/revoke and tool write exclusion.
+The feature branch disables Vercel deployment.

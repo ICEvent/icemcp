@@ -11,6 +11,9 @@ import { handleMcp } from "./mcp.js";
 import { binding } from "../src/binding.js";
 
 const scope = "icevent.read";
+// Third-party, DCR and CIMD identities never receive business mutations in
+// the initial compatibility rollout, including a misconfigured write flag.
+export const isReadOnlyClient=(id:unknown)=>typeof id==="string"&&(/^icevent-(gemini|grok)(?:-|$)/.test(id)||id.startsWith("ice-dcr.")||(process.env.ICEVENT_MCP_READ_ONLY_CLIENT_IDS??"").split(",").includes(id));
 const metadataPath = "/.well-known/oauth-protected-resource/mcp/private";
 
 function config() {
@@ -43,17 +46,17 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     const selectedCalendars=process.env.ICEVENT_CALENDAR_POLICY==="selected";
     const writeCalendar=selectedCalendars?"selected":process.env.ICEVENT_EVENT_WRITE_CALENDAR;
     const writeClient=process.env.ICEVENT_EVENT_WRITE_CLIENT_ID;
-    const eventWrite=cfg.remote&&process.env.ICEVENT_EVENT_WRITE_ENABLED==="true"&&typeof writeCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(writeCalendar))&&typeof writeClient==="string"&&!!writeClient.trim();
+    const eventWrite=cfg.remote&&process.env.ICEVENT_EVENT_WRITE_ENABLED==="true"&&typeof writeCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(writeCalendar))&&typeof writeClient==="string"&&!!writeClient.trim()&&!isReadOnlyClient(writeClient);
     const todoCalendar=process.env.ICEVENT_TODO_WRITE_CALENDAR;
     const todoClient=process.env.ICEVENT_TODO_WRITE_CLIENT_ID;
-    const todoWrite=cfg.remote&&process.env.ICEVENT_TODO_WRITE_ENABLED==="true"&&typeof todoCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(todoCalendar)&&typeof todoClient==="string"&&!!todoClient.trim()&&todoClient.length<=256&&todoClient!=="icevent-gemini";
+    const todoWrite=cfg.remote&&process.env.ICEVENT_TODO_WRITE_ENABLED==="true"&&typeof todoCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(todoCalendar)&&typeof todoClient==="string"&&!!todoClient.trim()&&todoClient.length<=256&&!isReadOnlyClient(todoClient);
     const commentCalendar=selectedCalendars?"selected":process.env.ICEVENT_TODO_COMMENT_CALENDAR;
     const commentClient=process.env.ICEVENT_TODO_COMMENT_CLIENT_ID;
-    const commentEnabled=cfg.remote&&process.env.ICEVENT_TODO_COMMENT_ENABLED==="true"&&typeof commentCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(commentCalendar))&&typeof commentClient==="string"&&!!commentClient.trim()&&commentClient.length<=256&&commentClient!=="icevent-gemini";
+    const commentEnabled=cfg.remote&&process.env.ICEVENT_TODO_COMMENT_ENABLED==="true"&&typeof commentCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(commentCalendar))&&typeof commentClient==="string"&&!!commentClient.trim()&&commentClient.length<=256&&!isReadOnlyClient(commentClient);
     const taskCalendar=selectedCalendars?"selected":process.env.ICEVENT_TASK_WRITE_CALENDAR,taskClient=process.env.ICEVENT_TASK_WRITE_CLIENT_ID;
     const subTodoCalendar=process.env.ICEVENT_SUBTODO_WRITE_CALENDAR,subTodoClient=process.env.ICEVENT_SUBTODO_WRITE_CLIENT_ID;
-    const taskEnabled=cfg.remote&&process.env.ICEVENT_TASK_WRITE_ENABLED==="true"&&typeof taskCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(taskCalendar))&&typeof taskClient==="string"&&!!taskClient.trim()&&taskClient.length<=256&&taskClient!=="icevent-gemini";
-    const subTodoEnabled=cfg.remote&&process.env.ICEVENT_SUBTODO_WRITE_ENABLED==="true"&&typeof subTodoCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(subTodoCalendar)&&typeof subTodoClient==="string"&&!!subTodoClient.trim()&&subTodoClient.length<=256&&subTodoClient!=="icevent-gemini";
+    const taskEnabled=cfg.remote&&process.env.ICEVENT_TASK_WRITE_ENABLED==="true"&&typeof taskCalendar==="string"&&(selectedCalendars||/^[1-9][0-9]{0,19}$/.test(taskCalendar))&&typeof taskClient==="string"&&!!taskClient.trim()&&taskClient.length<=256&&!isReadOnlyClient(taskClient);
+    const subTodoEnabled=cfg.remote&&process.env.ICEVENT_SUBTODO_WRITE_ENABLED==="true"&&typeof subTodoCalendar==="string"&&/^[1-9][0-9]{0,19}$/.test(subTodoCalendar)&&typeof subTodoClient==="string"&&!!subTodoClient.trim()&&subTodoClient.length<=256&&!isReadOnlyClient(subTodoClient);
     const client = process.env.ICEVENT_BINDING_CLIENT;
     if (manage && (!cfg.dynamic || !client)) return stop(404);
     if (manage && req.method === "GET") {
@@ -74,12 +77,12 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
       return;
     }
     // Offer alternatives on initial discovery only. ICEAuth issues at most one write scope.
-    const initialScope = taskEnabled
+    const initialScope = process.env.ICEVENT_MCP_READ_ONLY_CHALLENGE!=="true"&&taskEnabled
       ? [scope,"icevent.todo.manage",...(eventWrite && taskClient===writeClient ? ["icevent.event.write"] : [])].join(" ")
       : scope;
     const deny = (code: number) => {
       res.setHeader("WWW-Authenticate", 'Bearer resource_metadata="' + cfg.origin + metadataPath +
-        '", scope="' + (manage ? 'icevent.bind' : code===401 && !req.headers.authorization ? initialScope : scope) + '"' + (code === 403 ? ', error="insufficient_scope"' : ''));
+        '", scope="' + (manage ? 'icevent.bind' : code===401 && !req.headers.authorization ? initialScope : scope) + '"' + (code === 403 ? ', error="insufficient_scope"' : req.headers.authorization ? ', error="invalid_token"' : ''));
       stop(code);
     };
     const access = await verifyBearer(req.headers.authorization, cfg, manage ? "icevent.bind" : scope);
@@ -90,6 +93,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
       if (cfg.remote) {
         const resources = payload.resources;
         const permissions=String(payload.scope).split(" ");
+        if(isReadOnlyClient(payload.client_id)&&payload.scope!==scope)return stop(403);
         const eligible=eventWrite&&payload.client_id===writeClient&&Array.isArray(resources)&&(selectedCalendars||resources.includes("calendar:"+writeCalendar));
         const directEventWrite=eligible&&(selectedCalendars||resources.length===1)&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.event.write");
         const todoEligible=todoWrite&&payload.client_id===todoClient&&Array.isArray(resources)&&resources.includes("calendar:"+todoCalendar);

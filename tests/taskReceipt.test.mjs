@@ -23,3 +23,35 @@ test("no reads on denial, success, expired budget or missing verifier",async()=>
  await assert.rejects(sendTask(timeout,undefined,expected,end()));
  assert.equal(reads,0);
 });
+
+import {iceauthReader} from "../dist/iceauthReader.js";
+import {randomUUID} from "node:crypto";
+
+test("real reader uses one scoped get_todo after a gateway timeout",async()=>{
+ const calls=[];
+ const reader=iceauthReader({
+  issuer:"https://example.org",key:"A".repeat(43),token:"test",
+  resources:["calendar:711"],allowTaskWrite:true,taskCalendar:"selected",
+  deadline:Date.now()+55000,
+  fetcher:async(url,init)=>{
+   const request=JSON.parse(init.body);
+   calls.push([new URL(url).pathname,request.operation,request.calendar,request.input.id]);
+   return calls.length===1?new Response(null,{status:504}):Response.json({result:row});
+  }
+ });
+ const result=await reader.privateTask("icevent_private_change_todo_status",{
+  ...expected,expectedStatus:"new",confirmed:true,requestId:randomUUID()
+ });
+ assert.equal(result.writeReceipt,"unknown");
+ assert.equal(result.observedStatus,"progress");
+ assert.deepEqual(calls,[["/internal/task-write","change_todo_status","711","2595"],
+  ["/internal/read","get_todo","711","2595"]]);
+});
+
+
+test("null receipt requires verification, never a successful null write",async()=>{
+ const result=await sendTask(async()=>Response.json({result:null}),async()=>row,expected,end());
+ assert.equal(result.writeReceipt,"unknown");
+ await assert.rejects(sendTask(async()=>Response.json({result:null}),undefined,expected,end()));
+});
+

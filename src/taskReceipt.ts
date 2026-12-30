@@ -23,7 +23,7 @@ export async function sendTask(
     }
     stage = "response";
     const data = await response.json();
-    if (!data || typeof data !== "object" || !Object.hasOwn(data,"result") || !("result" in data)) throw Error();
+    if (!data || typeof data !== "object" || !Object.hasOwn(data,"result") || !("result" in data) || data.result == null) throw Error();
     return data.result;
   } catch (error) {
     log(error instanceof Error && error.name === "TimeoutError" ? "timeout" : stage);

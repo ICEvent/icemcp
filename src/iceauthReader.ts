@@ -1,3 +1,4 @@
+import {sendTask} from "./taskReceipt.js";
 import {presentTodoRead} from "./assignedTodo.js";
 import {componentArguments,componentWrites,assetPermission,schedulePermission,contactPermission,notePermission} from "./componentWrites.js";
 import {financeArguments,financePermission,financeTools} from "./financeWrites.js";
@@ -109,11 +110,19 @@ export function iceauthReader({deadline,businessApproval,issuer,key,token,resour
   const {calendar,...input}=component?componentArguments(name,args):receipt?receiptArguments(args):financial?financeArguments(name,args):taskArguments(name,args);
   const allowed=component?approvals.some(a=>a.permission===component):managed?approvals.some(a=>a.permission===financePermission):receipt?approvals.some(a=>a.permission===receiptPermission):allowTaskWrite;
   if(!allowed||!taskCalendar||(taskCalendar!=="selected"&&(calendar!==taskCalendar||resources.length!==1))||!resources.includes("calendar:"+calendar))throw Error("Unavailable");
-  const response=await fetcher(issuer+"/internal/task-write",{method:"POST",redirect:"error",cache:"no-store",signal:budget(),headers:{...proof(component??(managed?financePermission:receipt?receiptPermission:"icevent.todo.manage")),"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},body:JSON.stringify({calendar,operation,input})});
-  if(!response.ok)throw Error("Unavailable");
-  const data=await response.json();
-  if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error("Unavailable");
-  return data.result;
+  const todo=!component && !financial && !receipt;
+  const end=deadline??Date.now()+55000;
+  const command:Record<string,unknown>={calendar,...input};
+  const verify=todo && operation==="change_todo_status" && typeof command.id==="string"
+   ? ()=>read("icevent_private_get_todo",{calendar,id:command.id}) : undefined;
+  const remaining=end-Date.now();
+  if(remaining<=0)throw Error("AUTH_UNAVAILABLE");
+  const signal=todo&&!verify?AbortSignal.timeout(remaining):budget();
+  return sendTask(()=>fetcher(issuer+"/internal/task-write",{
+   method:"POST",redirect:"error",cache:"no-store",signal,
+   headers:{...proof(component??(managed?financePermission:receipt?receiptPermission:"icevent.todo.manage")),"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},
+   body:JSON.stringify({calendar,operation,input})
+  }),verify,command,end);
  };
  const privateSubTodo=async(args:unknown)=>{
   const {calendar,...input}=privateSubTodoArguments(args);

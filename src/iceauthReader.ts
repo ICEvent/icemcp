@@ -1,3 +1,4 @@
+import {presentTodoRead} from "./assignedTodo.js";
 import {componentArguments,componentWrites,assetPermission,schedulePermission,contactPermission,notePermission} from "./componentWrites.js";
 import {financeArguments,financePermission,financeTools} from "./financeWrites.js";
 import {receiptArguments,receiptPermission,receiptTool} from "./receipt.js";
@@ -78,7 +79,7 @@ export function iceauthReader({deadline,businessApproval,issuer,key,token,resour
    stage="response";
    const data=await response.json();
    if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error();
-   return data.result as Awaited<ReturnType<ReturnType<typeof import("./readDispatcher.js").readDispatcher>>>;
+   return presentTodoRead(name,data.result) as Awaited<ReturnType<ReturnType<typeof import("./readDispatcher.js").readDispatcher>>>;
   }catch{if(process.env.ICEAUTH_READ_DIAGNOSTICS==="true")console.warn(JSON.stringify({component:"iceauth-reader",stage,elapsedMs:Date.now()-started}));throw Error("Unavailable")}
  };
  const assigneeTodoWrite=async(args:unknown)=>{

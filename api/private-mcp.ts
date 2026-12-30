@@ -37,11 +37,28 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
   return async (req: IncomingMessage, res: ServerResponse) => {
     const deadline=Date.now()+55000;
     res.setHeader("Cache-Control", "private, no-store");
-    const stop = (code: number) => { res.writeHead(code); res.end(); };
+    const method=req.method??"";
+    const origin=req.headers.origin;
+    const report=(status:number)=>{if(process.env.ICEVENT_MCP_OAUTH_DIAGNOSTICS==="true")console.info(JSON.stringify({component:"mcp-oauth",route:metadata?"metadata":manage?"binding":"private",method:["GET","POST","HEAD","OPTIONS","DELETE"].includes(method)?method:"other",origin:origin?"present":"absent",status}));};
+    const stop = (code: number) => { report(code); res.writeHead(code); res.end(); };
     let cfg;
     try { cfg = config(); } catch { return stop(503); }
     if (!cfg) return stop(404);
-    if (req.headers.origin && req.headers.origin !== cfg.origin) return stop(403);
+    const thirdParty=!!origin&&origin!==cfg.origin;
+    // Only explicitly approved HTTPS browser origins can perform remote OAuth discovery.
+    // Never allow cross-origin binding, cookies, or non-read-only authenticated clients.
+    const approvedOrigins=(process.env.ICEVENT_MCP_ALLOWED_ORIGINS??"").split(",").filter(o=>{try{return new URL(o).origin===o&&o.startsWith("https://")}catch{return false}});
+    if(thirdParty&&(!cfg.remote||manage||!approvedOrigins.includes(origin!)||req.headers.cookie))return stop(403);
+    if(thirdParty){
+      res.setHeader("Access-Control-Allow-Origin",origin!);
+      res.setHeader("Vary","Origin");
+      res.setHeader("Access-Control-Expose-Headers","WWW-Authenticate, MCP-Session-Id, MCP-Protocol-Version");
+      if(method==="OPTIONS"){
+        res.setHeader("Access-Control-Allow-Methods","GET, POST, HEAD, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type, Accept, MCP-Protocol-Version, MCP-Session-Id, Last-Event-ID");
+        return stop(204);
+      }
+    }
     const tours = cfg.dynamic && process.env.ICEVENT_TOUR_PROPOSALS === "true";
     const selectedCalendars=process.env.ICEVENT_CALENDAR_POLICY==="selected";
     const writeCalendar=selectedCalendars?"selected":process.env.ICEVENT_EVENT_WRITE_CALENDAR;
@@ -70,14 +87,15 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     }
     if (manage && (req.method !== "POST" || req.headers.origin !== cfg.origin)) return stop(403);
     if (metadata) {
-      if (req.method !== "GET") return stop(405);
+      if (req.method !== "GET" && req.method !== "HEAD") return stop(405);
       res.setHeader("Content-Type","application/json");
-      res.end(JSON.stringify({resource: cfg.resource, authorization_servers: [cfg.issuer],
-        scopes_supported: [scope,...(cfg.remote?["offline_access"]:[]),...(eventWrite?["icevent.event.write"]:[]),...(todoWrite?["icevent.todo.assignee.write"]:[]),...(commentEnabled?["icevent.todo.comment.write"]:[]),...(subTodoEnabled?["icevent.todo.subtask.write"]:[]),...(taskEnabled?["icevent.todo.manage"]:[]),...(tours?["icevent.propose"]:[])], bearer_methods_supported: ["header"]}));
+      report(200);
+      res.end(req.method==="HEAD"?undefined:JSON.stringify({resource: cfg.resource, authorization_servers: [cfg.issuer],
+        scopes_supported: [scope,...(cfg.remote?["offline_access"]:[]),...(thirdParty?[]:[...(eventWrite?["icevent.event.write"]:[]),...(todoWrite?["icevent.todo.assignee.write"]:[]),...(commentEnabled?["icevent.todo.comment.write"]:[]),...(subTodoEnabled?["icevent.todo.subtask.write"]:[]),...(taskEnabled?["icevent.todo.manage"]:[]),...(tours?["icevent.propose"]:[])])], bearer_methods_supported: ["header"]}));
       return;
     }
     // Offer alternatives on initial discovery only. ICEAuth issues at most one write scope.
-    const initialScope = process.env.ICEVENT_MCP_READ_ONLY_CHALLENGE!=="true"&&taskEnabled
+    const initialScope = !thirdParty&&process.env.ICEVENT_MCP_READ_ONLY_CHALLENGE!=="true"&&taskEnabled
       ? [scope,"icevent.todo.manage",...(eventWrite && taskClient===writeClient ? ["icevent.event.write"] : [])].join(" ")
       : scope;
     const deny = (code: number) => {
@@ -88,6 +106,7 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
     const access = await verifyBearer(req.headers.authorization, cfg, manage ? "icevent.bind" : scope);
     if (access.status !== 200) return deny(access.status);
     const { token, payload } = access;
+    if(thirdParty&&(!isReadOnlyClient(payload.client_id)||payload.scope!==scope))return stop(403);
     let reader;
     try {
       if (cfg.remote) {

@@ -36,7 +36,8 @@
     "deploymentEnabled": {
       "feat/component-read-tools": false,
       "feat/mcp-oauth-interoperability": false,
-      "fix/grok-connector-discovery": false
+      "fix/grok-connector-discovery": false,
+      "fix/grok-refresh-concurrency": false
     }
   }
 }

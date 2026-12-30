@@ -197,6 +197,10 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
       }
       return stop(503);
     }
+    if(process.env.ICEVENT_MCP_OAUTH_DIAGNOSTICS==="true"&&typeof res.once==="function"){
+      const kind=isReadOnlyClient(payload.client_id)?"read_only":"other";
+      res.once("finish",()=>console.info(JSON.stringify({component:"mcp-authenticated",method:method==="GET"?"GET":method==="POST"?"POST":"other",client:kind,status:res.statusCode})));
+    }
     await handleMcp(req, res, false, reader);
   };
 }

@@ -2,7 +2,7 @@ import {statusTool} from "./authorizationStatus.js";
 import {componentArguments,componentWrites} from "./componentWrites.js";
 import {financeArguments,financePermission,financeTools} from "./financeWrites.js";
 import {receiptArguments,receiptPermission,receiptTool} from "./receipt.js";
-import {taskTools,taskArguments} from "./taskTools.js";
+import {taskTools as fullTaskTools,taskArguments,deadlineTool,parseDeadline,deadlineUpdate} from "./taskTools.js";
 import {privateSubTodoTool,privateSubTodoArguments} from "./privateSubTodoTool.js";
 import {privateTodoCommentTools,privateTodoCommentListTool,privateTodoCommentAppendTool,privateTodoCommentArguments} from "./privateTodoCommentTools.js";
 import {assignedTodoProgressTool,assignedTodoChangeArguments} from "./assignedTodoWriteTool.js";
@@ -78,6 +78,7 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
   const discoverEventWrite=remoteEventWrite||!!(eventWriteCalendar&&eventWriteChallenge);
   const compatibilityTools=componentTools.filter(t=>!privateTools.some(p=>p.name===t.name));
   const statusReader=remoteReadOnly&&reader&&"authorizationStatus" in reader&&typeof reader.authorizationStatus==="function"?reader.authorizationStatus:undefined;
+  const taskTools=[...fullTaskTools,deadlineTool];
   const remoteTools = new Set([...writableComponents.map(t=>t.name),...receiptTools.map(t=>t.name),...(statusReader?[statusTool.name]:[]),...compatibilityTools.map(t=>t.name),...availableCommentTools.map(t=>t.name),...(discoverTask?taskTools.map(t=>t.name):[]),...(discoverSubTodo?[privateSubTodoTool.name]:[]),...(discoverTodoWrite?[assignedTodoProgressTool.name]:[]),...privateTools.map(t=>t.name),calendarDiscoveryTool.name,followupReviewTool.name,operatorDailyReviewTool.name,validateDraftTool.name,recordAuditTool.name,compareDraftTool.name,eventDetailTool.name,...(discoverEventWrite?eventWriteTools.map(t=>t.name):[])]);
   return createToolServer({ name: "icemcp", version: "1.0.0" }, async () => ({
     tools: [
@@ -342,10 +343,27 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
     if(taskTools.some(t=>t.name===name)){
       if(publicOnly||!remoteReadOnly||!discoverTask||!taskWriter)return {content:[{type:"text",text:"Tool not available"}],isError:true};
       let command;
-      try{command=taskArguments(name,a)}catch{return {content:[{type:"text",text:"Invalid private task request."}],isError:true}}
+      const deadline=name===deadlineTool.name;
+      try{command=deadline?parseDeadline(a):taskArguments(name,a)}
+      catch{
+        const revisionRequired=(deadline||name==="icevent_private_update_todo") &&
+          (typeof a.expectedRevision!=="string"||!/^[a-f0-9]{64}$/.test(a.expectedRevision));
+        return {content:[{type:"text",text:revisionRequired?
+          "No write. Pass revision from get_todo as expectedRevision. Refresh the MCP tool list if this field is missing.":
+          "Invalid private task request."}],isError:true};
+      }
       if(taskCalendar!=="selected"&&command.calendar!==taskCalendar)return {content:[{type:"text",text:"Task management unavailable for this Calendar."}],isError:true};
       if(!taskWrite)return {content:[{type:"text",text:"Task management requires separate OAuth consent. No task was created."}],isError:true,_meta:{"mcp/www_authenticate":[taskChallenge!]}};
-      try{return {content:[{type:"text",text:toText(await taskWriter(name,command))}]};}
+      if(deadline){
+        try{
+          const input=parseDeadline(command);
+          const row=await reader!("icevent_private_get_todo",{calendar:input.calendar,id:input.id});
+          command=deadlineUpdate(input,row);
+        }catch{
+          return {content:[{type:"text",text:"No write. Re-read get_todo and check task eligibility and revision."}],isError:true};
+        }
+      }
+      try{return {content:[{type:"text",text:toText(await taskWriter(deadline?"icevent_private_update_todo":name,command))}]};}
       catch{return {content:[{type:"text",text:"Task management unavailable or uncertain. Check calendar_todos and get_todo; never retry automatically."}],isError:true};}
     }
     if(name===privateSubTodoTool.name){

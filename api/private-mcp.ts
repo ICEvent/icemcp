@@ -1,3 +1,4 @@
+import {canLookupGeminiConsent} from "../src/geminiConsent.js";
 import {lookupBusiness,approvalsOf} from "../src/businessAccess.js";
 import { iceauthReader } from "../src/iceauthReader.js";
 import { signedWorkflow } from "../src/tourWorkflow.js";
@@ -11,8 +12,7 @@ import { handleMcp } from "./mcp.js";
 import { binding } from "../src/binding.js";
 
 const scope = "icevent.read";
-// Third-party, DCR and CIMD identities never receive business mutations in
-// the initial compatibility rollout, including a misconfigured write flag.
+// Direct OAuth write scopes stay disabled for third-party clients.
 export const isReadOnlyClient=(id:unknown)=>typeof id==="string"&&(/^icevent-(gemini|grok)(?:-|$)/.test(id)||id.startsWith("ice-dcr.")||(process.env.ICEVENT_MCP_READ_ONLY_CLIENT_IDS??"").split(",").includes(id));
 const metadataPath = "/.well-known/oauth-protected-resource/mcp/private";
 
@@ -113,14 +113,15 @@ export function privateHandler(factory = signedReader, metadata = false, manage 
         const resources = payload.resources;
         const permissions=String(payload.scope).split(" ");
         if(isReadOnlyClient(payload.client_id)&&payload.scope!==scope)return stop(403);
-        const eligible=eventWrite&&payload.client_id===writeClient&&Array.isArray(resources)&&(selectedCalendars||resources.includes("calendar:"+writeCalendar));
+        const gemini=canLookupGeminiConsent(payload,thirdParty);
+        const eligible=eventWrite&&(payload.client_id===writeClient||gemini)&&Array.isArray(resources)&&(selectedCalendars||resources.includes("calendar:"+writeCalendar));
         const directEventWrite=eligible&&(selectedCalendars||resources.length===1)&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.event.write");
         const todoEligible=todoWrite&&payload.client_id===todoClient&&Array.isArray(resources)&&resources.includes("calendar:"+todoCalendar);
         const allowTodoWrite=todoEligible&&resources.length===1&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.assignee.write");
-        const commentEligible=commentEnabled&&payload.client_id===commentClient&&Array.isArray(resources)&&(selectedCalendars||(resources.length===1&&resources[0]==="calendar:"+commentCalendar));
+        const commentEligible=commentEnabled&&(payload.client_id===commentClient||gemini)&&Array.isArray(resources)&&(selectedCalendars||(resources.length===1&&resources[0]==="calendar:"+commentCalendar));
         const directCommentWrite=commentEligible&&permissions.length===2&&permissions.includes(scope)&&permissions.includes("icevent.todo.comment.write");
 
-        const taskEligible=taskEnabled&&payload.client_id===taskClient&&Array.isArray(resources)&&(selectedCalendars||(resources.length===1&&resources[0]==="calendar:"+taskCalendar));
+        const taskEligible=taskEnabled&&(payload.client_id===taskClient||gemini)&&Array.isArray(resources)&&(selectedCalendars||(resources.length===1&&resources[0]==="calendar:"+taskCalendar));
         const subTodoEligible=subTodoEnabled&&payload.client_id===subTodoClient&&Array.isArray(resources)&&resources.length===1&&resources[0]==="calendar:"+subTodoCalendar;
         const method=(req as IncomingMessage & {body?:{method?:string}}).body?.method;
         const approval=payload.scope===scope&&(eligible||taskEligible||commentEligible)&&(method==="tools/list"||method==="tools/call")

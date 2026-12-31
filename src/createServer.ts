@@ -358,6 +358,9 @@ export function createMcpServer(publicOnly = false, reader?: ReturnType<typeof p
         try{
           const input=parseDeadline(command);
           const row=await reader!("icevent_private_get_todo",{calendar:input.calendar,id:input.id});
+          if(row && typeof row==="object" && "isTaskOwner" in row && row.isTaskOwner===false){
+            return {isError:true,content:[{type:"text",text:"TASK_OWNER_REQUIRED: No write. Connect as the task owner. Calendar administrator access alone cannot change this deadline."}]};
+          }
           command=deadlineUpdate(input,row);
         }catch{
           return {content:[{type:"text",text:"No write. Re-read get_todo and check task eligibility and revision."}],isError:true};

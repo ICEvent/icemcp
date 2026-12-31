@@ -113,11 +113,14 @@ export function iceauthReader({deadline,businessApproval,issuer,key,token,resour
   const todo=!component && !financial && !receipt;
   const end=deadline??Date.now()+55000;
   const command:Record<string,unknown>={calendar,...input};
-  const verify=todo && operation==="change_todo_status" && typeof command.id==="string"
-   ? ()=>read("icevent_private_get_todo",{calendar,id:command.id}) : undefined;
+  const edit=todo && operation==="update_todo";
+  const verify=todo && (edit || operation==="change_todo_status") && typeof command.id==="string"
+   ? ()=>read("icevent_private_get_todo",{calendar,id:command.id},edit?AbortSignal.timeout(Math.max(1,end-Date.now()-300)):undefined) : undefined;
+  // Leave time for one bounded read after a lost acknowledgement.
   const remaining=end-Date.now();
+  const reserve=edit?Math.min(15000,Math.floor(remaining/3)):0;
   if(remaining<=0)throw Error("AUTH_UNAVAILABLE");
-  const signal=todo&&!verify?AbortSignal.timeout(remaining):budget();
+  const signal=edit?AbortSignal.timeout(remaining-reserve):todo&&!verify?AbortSignal.timeout(remaining):budget();
   return sendTask(()=>fetcher(issuer+"/internal/task-write",{
    method:"POST",redirect:"error",cache:"no-store",signal,
    headers:{...proof(component??(managed?financePermission:receipt?receiptPermission:"icevent.todo.manage")),"content-type":"application/json",authorization:"Bearer "+token,"x-iceauth-service-key":key},

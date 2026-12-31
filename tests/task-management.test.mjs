@@ -192,13 +192,74 @@ test('missing revision gives a no-write diagnostic. Deadline requires consent an
  }
  assert.equal(writes,0);
 });
+const updated={...current,duedate:due.dueDate,revision:'d'.repeat(64)};
+async function lostReceipt(t,after,reply,extra={}){
+ const ops=[];
+ const {client}=await connect(t,{taskCalendar:'selected',allowTaskWrite:true,...extra,fetcher:async(url,init)=>{
+  const {operation}=JSON.parse(init.body);
+  ops.push(operation);
+  if(operation==='update_todo')return reply();
+  if(ops.length===1)return Response.json({result:current});
+  if(!after)throw Error('read unavailable');
+  return Response.json({result:after});
+ }});
+ const result=await client.callTool({name:deadline,arguments:due});
+ assert.deepEqual(ops,['get_todo','update_todo','get_todo']);
+ assert.ok(!result.isError);
+ const receipt=JSON.parse(result.content[0].text);
+ assert.equal(receipt.writeReceipt,'unknown');
+ assert.equal(receipt.retryAutomatically,false);
+ assert.equal(receipt.requestId,due.requestId);
+ return receipt;
+}
+test('committed deadline with lost acknowledgement returns observed state without replay',async t=>{
+ for(const reply of [()=>{throw new DOMException('late','TimeoutError')},()=>new Response(null,{status:504}),
+  ()=>new Response('broken'),()=>Response.json({result:{status:'unconfirmed'}})]){
+  const r=await lostReceipt(t,updated,reply);
+  assert.equal(r.status,'observed');
+  assert.equal(r.observedDueDate,due.dueDate);
+ }
+});
+test('missing or mismatched read-back remains unconfirmed',async t=>{
+ for(const patch of [null,{id:'2'},{calendar:'5'},{todo:'changed'},{description:'changed'},{priority:{low:null}},
+  {status:{done:null}},{duedate:'0'},{assignee:'other'},{ispublic:true},{ttype:{issue:null}}]){
+  const r=await lostReceipt(t,patch&&{...updated,...patch},()=>new Response(null,{status:502}));
+  assert.equal(r.status,'unconfirmed');
+  assert.equal(r.observedDueDate,undefined);
+ }
+});
+test('deadline errors preserve explicit denials and conflicts without extra reads',async t=>{
+ for(const code of [400,401,403,409,200]){
+  const ops=[];
+  const {client}=await connect(t,{taskCalendar:'selected',allowTaskWrite:true,fetcher:async(url,init)=>{
+   ops.push(JSON.parse(init.body).operation);
+   return ops.length===1?Response.json({result:current}):Response.json({result:{status:'conflict'}},{status:code});
+  }});
+  const res=await client.callTool({name:deadline,arguments:due});
+  assert.deepEqual(ops,['get_todo','update_todo']);
+  if(code===200)assert.equal(JSON.parse(res.content[0].text).status,'conflict');
+  else assert.ok(res.isError);
+ }
+});
+test('clearing a deadline is confirmed by exact zero after a lost receipt',async t=>{
+ const ops=[];
+ const {client}=await connect(t,{taskCalendar:'selected',allowTaskWrite:true,fetcher:async(url,init)=>{
+  ops.push(JSON.parse(init.body).operation);
+  if(ops.length===2)return new Response(null,{status:408});
+  return Response.json({result:ops.length===1?{...current,duedate:'123'}:{...updated,duedate:'0'}});
+ }});
+ const res=await client.callTool({name:deadline,arguments:{...due,dueDate:'0'}});
+ assert.equal(JSON.parse(res.content[0].text).observedDueDate,'0');
+ assert.deepEqual(ops,['get_todo','update_todo','get_todo']);
+});
 test('deadline transport failure does not replay the write',async t=>{
  let writes=0;
  const {client}=await connect(t,{taskCalendar:'selected',allowTaskWrite:true,fetcher:async(url)=>{
   if(url.endsWith('/task-write')){writes++;throw new DOMException('timeout','TimeoutError')}
   return Response.json({result:current});
  }});
- assert.ok((await client.callTool({name:deadline,arguments:{...due,dueDate:'0'}})).isError);
+ const result=await client.callTool({name:deadline,arguments:{...due,dueDate:'0'}});
+ assert.equal(JSON.parse(result.content[0].text).status,'unconfirmed');
  assert.equal(writes,1);
 });
 

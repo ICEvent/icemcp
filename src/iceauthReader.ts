@@ -17,7 +17,7 @@ export const calendarDiscoveryTool = {
  description:"List calendars explicitly authorized by the current grant. Read-only. Use returned nextCursor to continue, even if items is empty.",
  inputSchema:{type:"object" as const,additionalProperties:false,required:[] as string[],properties:{cursor:{type:"string",pattern:"^(0|[1-9][0-9]{0,2})$"}}}
 };
-export function iceauthReader({deadline,businessApproval,issuer,key,token,resources,allowEventWrite=false,eventWriteCalendar,eventWriteChallenge,allowTodoWrite=false,todoWriteCalendar,todoWriteChallenge,commentCalendar,allowCommentWrite=false,commentWriteChallenge,subTodoCalendar,allowSubTodoWrite=false,subTodoChallenge,taskCalendar,allowTaskWrite=false,taskChallenge,fetcher=fetch}:{deadline?:number;businessApproval?:{permission:string;approvalId:string}|{permission:string;approvalId:string}[];issuer:string;key:string;token:string;resources:string[];allowEventWrite?:boolean;eventWriteCalendar?:string;eventWriteChallenge?:string;allowTodoWrite?:boolean;todoWriteCalendar?:string;todoWriteChallenge?:string;commentCalendar?:string;allowCommentWrite?:boolean;commentWriteChallenge?:string;subTodoCalendar?:string;allowSubTodoWrite?:boolean;subTodoChallenge?:string;taskCalendar?:string;allowTaskWrite?:boolean;taskChallenge?:string;fetcher?:typeof fetch}){
+export function iceauthReader({verifiedSubject,deadline,businessApproval,issuer,key,token,resources,allowEventWrite=false,eventWriteCalendar,eventWriteChallenge,allowTodoWrite=false,todoWriteCalendar,todoWriteChallenge,commentCalendar,allowCommentWrite=false,commentWriteChallenge,subTodoCalendar,allowSubTodoWrite=false,subTodoChallenge,taskCalendar,allowTaskWrite=false,taskChallenge,fetcher=fetch}:{verifiedSubject?:string;deadline?:number;businessApproval?:{permission:string;approvalId:string}|{permission:string;approvalId:string}[];issuer:string;key:string;token:string;resources:string[];allowEventWrite?:boolean;eventWriteCalendar?:string;eventWriteChallenge?:string;allowTodoWrite?:boolean;todoWriteCalendar?:string;todoWriteChallenge?:string;commentCalendar?:string;allowCommentWrite?:boolean;commentWriteChallenge?:string;subTodoCalendar?:string;allowSubTodoWrite?:boolean;subTodoChallenge?:string;taskCalendar?:string;allowTaskWrite?:boolean;taskChallenge?:string;fetcher?:typeof fetch}){
  const budget=()=>{
   const remaining=Math.min(45000,(deadline??(Date.now()+45000))-Date.now());
   if(remaining<=0)throw Error("AUTH_UNAVAILABLE");
@@ -80,6 +80,13 @@ export function iceauthReader({deadline,businessApproval,issuer,key,token,resour
    stage="response";
    const data=await response.json();
    if(!data||typeof data!=="object"||!Object.hasOwn(data,"result")||!("result" in data))throw Error();
+   // Inform the operator before an owner-only edit. This flag grants no permissions.
+   if(name==="icevent_private_get_todo" && verifiedSubject && typeof verifiedSubject==="string" &&
+      data.result && typeof data.result==="object" && "calendar" in data.result && "id" in data.result && "owner" in data.result &&
+      data.result.calendar===calendar && data.result.id===input.id &&
+      typeof data.result.owner==="string" && data.result.owner){
+    data.result={...data.result,isTaskOwner:data.result.owner===verifiedSubject};
+   }
    return presentTodoRead(name,data.result) as Awaited<ReturnType<ReturnType<typeof import("./readDispatcher.js").readDispatcher>>>;
   }catch{if(process.env.ICEAUTH_READ_DIAGNOSTICS==="true")console.warn(JSON.stringify({component:"iceauth-reader",stage,elapsedMs:Date.now()-started}));throw Error("Unavailable")}
  };

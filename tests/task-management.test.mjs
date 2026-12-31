@@ -201,3 +201,24 @@ test('deadline transport failure does not replay the write',async t=>{
  assert.ok((await client.callTool({name:deadline,arguments:{...due,dueDate:'0'}})).isError);
  assert.equal(writes,1);
 });
+
+test('verified owner mismatch explains the refusal and never calls the writer',async t=>{
+ for(const owner of ['owner','another']){
+  const requests=[];
+  const {client}=await connect(t,{verifiedSubject:'owner',allowTaskWrite:true,taskCalendar:'selected',fetcher:async(url,init)=>{
+   requests.push(JSON.parse(init.body).operation);
+   return Response.json({result:url.endsWith('/internal/read')?{...current,owner,isTaskOwner:owner!=='owner'}:{status:'saved'}});
+  }});
+  const row=await client.callTool({name:'icevent_private_get_todo',arguments:{calendar:due.calendar,id:due.id}});
+  assert.equal(JSON.parse(row.content[0].text).isTaskOwner,owner==='owner');
+  const result=await client.callTool({name:deadline,arguments:due});
+  if(owner==='owner'){
+   assert.match(result.content[0].text,/saved/);
+   assert.deepEqual(requests,['get_todo','get_todo','update_todo']);
+  }else{
+   assert.equal(result.isError,true);
+   assert.match(result.content[0].text,/TASK_OWNER_REQUIRED/);
+   assert.deepEqual(requests,['get_todo','get_todo']);
+  }
+ }
+});
